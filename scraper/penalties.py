@@ -128,7 +128,7 @@ class PenaltyAnalyzer:
             logger.warning(f"{league_code}: tolte {len(empty)} partite senza dettagli dalla cache")
 
         # Partite già tentate di recente senza dettagli: non le richiediamo a ogni giro
-        nodetail_path = os.path.join(CACHE_DIR, f"{league_code}_nodetail.json")
+        nodetail_path = os.path.join(CACHE_DIR, f"{league_code}_nodetail_ss.json")
         try:
             with open(nodetail_path) as f:
                 nodetail = json.load(f)
@@ -143,11 +143,12 @@ class PenaltyAnalyzer:
             match_scores[mid] = m.get("score")
             cached = cache.get(mid)
             # Force fetch if missing, incomplete lineups (< 22 players), no score, or empty substitutions data
-            if mid in nodetail:
+            if mid in nodetail or (cached and cached.get("source") == "sofascore"):
                 continue
             if not cached or len(cached.get("lineup_ids", [])) < 22 or "score" not in cached or not cached.get("substitutions"):
                 to_fetch.append(mid)
         
+        ss_details = None  # creato solo se serve
         for i, mid in enumerate(to_fetch):
             if progress_cb: progress_cb(i + 1, len(to_fetch), mid)
             if i > 0: time.sleep(3.0)
@@ -156,8 +157,37 @@ class PenaltyAnalyzer:
             if not detail: continue
 
             if "goals" not in detail and "bookings" not in detail:
-                # Piano senza dettagli: non salvare una partita "vuota"
-                nodetail[mid] = time.time()
+                # Piano football-data senza dettagli: gol, cartellini e formazioni da Sofascore.
+                # Se non si trova la partita, non salvarla "vuota".
+                entry = None
+                try:
+                    if ss_details is None:
+                        from scraper.sofascore_details import SofascoreDetails
+                        ss_details = SofascoreDetails(league_code)
+                    entry = ss_details.build_entry(detail)
+                except Exception as e:
+                    logger.warning(f"{league_code} {mid}: dettagli Sofascore non disponibili ({e})")
+                if not entry:
+                    nodetail[mid] = time.time()
+                    continue
+                ref_name = var_name = ref_nationality = None
+                for ref in detail.get("referees", []):
+                    if ref.get("type") == "REFEREE":
+                        ref_name = ref.get("name")
+                        ref_nationality = ref.get("nationality")
+                    elif ref.get("type") == "VIDEO_ASSISTANT_REFEREE_N1":
+                        var_name = ref.get("name")
+                entry.update({
+                    "matchday": detail.get("matchday"),
+                    "home_id": detail.get("homeTeam", {}).get("id"),
+                    "away_id": detail.get("awayTeam", {}).get("id"),
+                    "referee": ref_name,
+                    "var_referee": var_name,
+                    "referee_nationality": ref_nationality,
+                    "score": match_scores.get(mid),
+                })
+                cache[mid] = entry
+                if (i + 1) % 10 == 0: self._save_cache(league_code, cache)
                 continue
 
             matchday = detail.get("matchday")
@@ -248,8 +278,11 @@ class PenaltyAnalyzer:
                 json.dump(nodetail, f)
         except Exception:
             pass
+        if ss_details is not None:
+            logger.info(f"{league_code}: giocatori Sofascore collegati a football-data "
+                        f"{ss_details.mapped}, non collegati {ss_details.unmapped}")
         if nodetail:
-            logger.warning(f"{league_code}: {len(nodetail)} partite senza dettagli (piano football-data gratuito)")
+            logger.warning(f"{league_code}: {len(nodetail)} partite senza dettagli né da football-data né da Sofascore")
         return cache
 
     def _get_standings(self, league_code):
