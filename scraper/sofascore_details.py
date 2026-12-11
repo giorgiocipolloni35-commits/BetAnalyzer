@@ -74,7 +74,13 @@ except ImportError:  # pragma: no cover
     }}
 
 
-def _ss_get(endpoint, retries=3):
+class SofascoreUnavailable(Exception):
+    """Sofascore non ha risposto (blocco o rete): riprovare al giro successivo."""
+
+
+def _ss_get(endpoint, retries=4):
+    """JSON della risposta, None se Sofascore dice che non esiste (404).
+    Se dopo tutti i tentativi non risponde, solleva SofascoreUnavailable."""
     for attempt in range(retries):
         try:
             r = _http.get(SS_BASE + endpoint, proxies=_PROXIES, timeout=20, **_HTTP_KW)
@@ -86,7 +92,7 @@ def _ss_get(endpoint, retries=3):
         except Exception as e:
             logger.warning(f"Sofascore errore per {endpoint}: {e}")
         time.sleep(3 * (attempt + 1))
-    return None
+    raise SofascoreUnavailable(endpoint)
 
 
 def _strip_accents(s):
@@ -123,6 +129,7 @@ class SofascoreDetails:
         self.code = league_code
         self.tournament = SS_TOURNAMENTS.get(league_code)
         self._events = None
+        self._down = False
         self._rosters = {}
         self.mapped = 0
         self.unmapped = 0
@@ -131,24 +138,32 @@ class SofascoreDetails:
     def _season_events(self):
         if self._events is not None:
             return self._events
-        self._events = []
+        if self._down:
+            raise SofascoreUnavailable("elenco partite")
         if not self.tournament:
+            self._events = []
             return self._events
-        seasons = _ss_get(f"/unique-tournament/{self.tournament}/seasons") or {}
-        # Le ultime due stagioni: a cavallo d'anno football-data può ancora
-        # restituire partite della stagione precedente
-        for season in (seasons.get("seasons") or [])[:2]:
-            page = 0
-            while page < 30:
-                data = _ss_get(f"/unique-tournament/{self.tournament}/season/{season['id']}/events/last/{page}")
-                if not data:
-                    break
-                self._events.extend(e for e in data.get("events", [])
-                                    if (e.get("status") or {}).get("type") == "finished")
-                if not data.get("hasNextPage"):
-                    break
-                page += 1
-                time.sleep(0.5)
+        events = []
+        try:
+            seasons = _ss_get(f"/unique-tournament/{self.tournament}/seasons") or {}
+            # Le ultime due stagioni: a cavallo d'anno football-data può ancora
+            # restituire partite della stagione precedente
+            for season in (seasons.get("seasons") or [])[:2]:
+                page = 0
+                while page < 30:
+                    data = _ss_get(f"/unique-tournament/{self.tournament}/season/{season['id']}/events/last/{page}")
+                    if not data:
+                        break
+                    events.extend(e for e in data.get("events", [])
+                                        if (e.get("status") or {}).get("type") == "finished")
+                    if not data.get("hasNextPage"):
+                        break
+                    page += 1
+                    time.sleep(0.5)
+        except SofascoreUnavailable:
+            self._down = True  # non riprovare l'elenco per ogni partita di questo giro
+            raise
+        self._events = events
         logger.info(f"Sofascore {self.code}: {len(self._events)} partite giocate trovate")
         return self._events
 

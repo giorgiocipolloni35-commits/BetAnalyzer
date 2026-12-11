@@ -176,7 +176,10 @@ class PenaltyAnalyzer:
                         ss_details = SofascoreDetails(league_code)
                     entry = ss_details.build_entry(detail)
                 except Exception as e:
-                    logger.warning(f"{league_code} {mid}: dettagli Sofascore non disponibili ({e})")
+                    # Sofascore bloccato o irraggiungibile: riprova al prossimo giro,
+                    # non segnarla come partita senza dettagli
+                    logger.warning(f"{league_code} {mid}: Sofascore non risponde ({e}), riprovo al prossimo giro")
+                    continue
                 if not entry:
                     nodetail[mid] = time.time()
                     continue

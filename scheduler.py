@@ -86,6 +86,25 @@ def run_nightly():
     except Exception as e:
         logger.error(f"Nightly sync error: {e}")
 
+    # 3b. Dettagli partite giocate (gol, cartellini, formazioni) per tutti i campionati.
+    # Di giorno le pagine Rigori/Cartellini/Arbitri/Marcatori trovano la cache già
+    # pronta invece di scaricare le partite nuove mentre l'utente aspetta.
+    # Dopo lo step 3, così le rose aggiornate servono a collegare gli ID giocatore.
+    logger.info("[STEP 3b] Dettagli partite (football-data + Sofascore)...")
+    try:
+        from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES
+        pa = PenaltyAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY"))
+        for league_key in LEAGUE_CODES:
+            if league_key == "world_cup":
+                continue
+            try:
+                pa.analyze_league(league_key)
+            except Exception as e:
+                logger.error(f"  {league_key}: {e}")
+        logger.info("  ✅ Dettagli partite OK")
+    except Exception as e:
+        logger.error(f"Dettagli partite error: {e}")
+
     # 4. Sofascore player stats (3 leagues per night, rotates through all 9)
     logger.info("[STEP 4] Sofascore player stats (3-league rotation)...")
     try:
