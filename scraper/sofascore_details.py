@@ -324,3 +324,54 @@ class SofascoreDetails:
             "source": "sofascore",
             "sofascore_event_id": event["id"],
         }
+
+
+# ─────────────────────────────────────────────
+# Partite in programma e formazioni ufficiali (usate dal worker)
+# ─────────────────────────────────────────────
+_season_ids = {}  # tournament → (season_id, timestamp)
+
+
+def current_season_id(tournament):
+    cached = _season_ids.get(tournament)
+    if cached and time.time() - cached[1] < 6 * 3600:
+        return cached[0]
+    seasons = (_ss_get(f"/unique-tournament/{tournament}/seasons") or {}).get("seasons") or []
+    if not seasons:
+        return None
+    _season_ids[tournament] = (seasons[0]["id"], time.time())
+    return seasons[0]["id"]
+
+
+def find_upcoming_event(league_code, home, away, kickoff_ts=None):
+    """ID dell'evento Sofascore per una partita imminente (o appena giocata)."""
+    tournament = SS_TOURNAMENTS.get(league_code)
+    if not tournament:
+        return None
+    season = current_season_id(tournament)
+    if not season:
+        return None
+    best, best_score = None, 0.0
+    for page in ("next/0", "last/0"):
+        data = _ss_get(f"/unique-tournament/{tournament}/season/{season}/events/{page}") or {}
+        for e in data.get("events", []):
+            if kickoff_ts and abs((e.get("startTimestamp") or 0) - kickoff_ts) > 3 * 3600:
+                continue
+            sim = (_team_similarity(home, e["homeTeam"]["name"]) +
+                   _team_similarity(away, e["awayTeam"]["name"])) / 2
+            if sim > best_score:
+                best, best_score = e, sim
+        if best_score >= 0.9:
+            break
+    return best["id"] if best is not None and best_score >= 0.75 else None
+
+
+def confirmed_lineups(event_id):
+    """Formazioni solo se UFFICIALI. Prima dell'annuncio Sofascore pubblica
+    formazioni probabili (confirmed = false): quelle non vanno usate."""
+    data = _ss_get(f"/event/{event_id}/lineups")
+    if not data or data.get("confirmed") is not True:
+        return None
+    if not (data.get("home") or {}).get("players") or not (data.get("away") or {}).get("players"):
+        return None
+    return data

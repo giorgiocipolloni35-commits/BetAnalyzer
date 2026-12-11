@@ -2194,8 +2194,19 @@ def _mark_absent_players(matches_data, league_key: str = ""):
                         pick["lineup_status"] = "starter"
                     elif _in_set(player_low, bench):
                         pick["lineup_status"] = "bench"
-                    else:
+                        # In panchina: se entra gioca circa un terzo della partita,
+                        # quindi la probabilità di cartellino scende in proporzione
+                        if pick.get("probability") is not None and "probability_full" not in pick:
+                            pick["probability_full"] = pick["probability"]
+                            pick["probability"] = round(pick["probability"] * 0.3)
+                    elif len(starters) >= 11:
+                        # Distinta ufficiale completa e il giocatore non c'è
                         pick["lineup_status"] = "out"
+                        pick["absent"] = True
+                        pick["absent_reason"] = pick.get("absent_reason") or "Non in distinta"
+                        if "probability_full" not in pick and pick.get("probability") is not None:
+                            pick["probability_full"] = pick["probability"]
+                            pick["probability"] = 0
 
 
 @app.route("/marcatori")
@@ -3850,6 +3861,13 @@ def api_settle_bet(bet_id):
         profit = -bet["stake"]
     settle_bet(bet_id, result, profit)
     return jsonify({"success": True, "profit": profit})
+
+
+@app.route("/backtest")
+def backtest_page():
+    """Taratura del modello, value bet simulate, CLV e resa delle giocate."""
+    from logic.backtest import build_report
+    return render_template("backtest.html", r=build_report(), state=_state)
 
 
 @app.route("/api/backtest")

@@ -105,6 +105,14 @@ def run_nightly():
     except Exception as e:
         logger.error(f"Dettagli partite error: {e}")
 
+    # 3c. Chiusura previsioni per il backtest (servono i dettagli appena aggiornati)
+    logger.info("[STEP 3c] Chiusura previsioni (backtest)...")
+    try:
+        from logic.backtest import settle_pending
+        settle_pending()
+    except Exception as e:
+        logger.error(f"Chiusura previsioni error: {e}")
+
     # 4. Sofascore player stats (3 leagues per night, rotates through all 9)
     logger.info("[STEP 4] Sofascore player stats (3-league rotation)...")
     try:

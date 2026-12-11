@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Backtest — BetAnalyzer{% endblock %}
+
+{% block content %}
+<style>
+  .bt-note { color: #94a3b8; font-size: 0.9rem; margin: 0.25rem 0 1rem; max-width: 70ch; }
+  .bt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
+  .bt-panel { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 1rem; }
+  .bt-panel h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+  .bt-verdict { font-size: 0.85rem; margin: 0 0 0.75rem; }
+  .bt-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+  .bt-table th, .bt-table td { padding: 0.35rem 0.5rem; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.06); }
+  .bt-table th:first-child, .bt-table td:first-child { text-align: left; }
+  .bt-table th { color: #94a3b8; font-weight: 500; }
+  .pos { color: #4ade80; } .neg { color: #f87171; } .muted { color: #64748b; }
+  .bt-bar { display: inline-block; height: 6px; background: #38bdf8; border-radius: 3px; vertical-align: middle; }
+</style>
+<div class="page-wrap">
+  <h1 class="page-title">Backtest</h1>
+  <p class="page-subtitle">Il modello ha davvero un vantaggio? Previsioni registrate prima della partita, confrontate con com'è andata.</p>
+
+  <div class="stats-cards">
+    <div class="stat-card"><span class="stat-card-num">{{ r.settled }}</span><span class="stat-card-label">Previsioni chiuse</span></div>
+    <div class="stat-card"><span class="stat-card-num">{{ r.open }}</span><span class="stat-card-label">In attesa del risultato</span></div>
+    {% set tot = r.value_summary | selectattr("market", "equalto", "Totale") | list %}
+    {% if tot %}
+    <div class="stat-card {% if tot[0].roi is not none and tot[0].roi >= 0 %}stat-card-green{% else %}stat-card-red{% endif %}">
+      <span class="stat-card-num">{{ "%+.1f" | format(tot[0].roi) }}%</span><span class="stat-card-label">ROI value bet simulate</span>
+    </div>
+    {% if tot[0].clv is not none %}
+    <div class="stat-card {% if tot[0].clv >= 0 %}stat-card-green{% else %}stat-card-red{% endif %}">
+      <span class="stat-card-num">{{ "%+.1f" | format(tot[0].clv) }}%</span><span class="stat-card-label">Vantaggio sulla chiusura (CLV)</span>
+    </div>
+    {% endif %}
+    {% endif %}
+  </div>
+
+  {% if r.settled == 0 %}
+  <p class="bt-note">Ancora nessuna previsione chiusa. Le previsioni vengono registrate dal worker prima di ogni partita
+    e chiuse dal nightly dopo il fischio finale: i numeri compaiono dopo le prime partite giocate.
+    Servono almeno 100-200 previsioni prima che dicano qualcosa di affidabile.</p>
+  {% endif %}
+
+  {% if r.calibration %}
+  <h2 class="section-title">Taratura delle probabilità</h2>
+  <p class="bt-note">Per ogni fascia: la probabilità media data dal modello e quante volte è successo davvero.
+    Se le due colonne sono vicine il modello è tarato; se "reale" è più bassa, il modello è troppo ottimista
+    e le sue "value bet" non lo sono davvero.</p>
+  <div class="bt-grid">
+    {% for market, c in r.calibration.items() %}
+    <div class="bt-panel">
+      <h3>{{ market }}</h3>
+      {% set diff = c.actual_hits - c.expected_hits %}
+      <p class="bt-verdict {% if c.count < 50 %}muted{% elif diff < -0.1 * c.expected_hits %}neg{% elif diff > 0.1 * c.expected_hits %}pos{% endif %}">
+        Attesi {{ c.expected_hits }} su {{ c.count }}, successi {{ c.actual_hits }}.
+        {% if c.count < 50 %}Troppo pochi dati per giudicare.
+        {% elif diff < -0.1 * c.expected_hits %}Il modello sovrastima.
+        {% elif diff > 0.1 * c.expected_hits %}Il modello sottostima.
+        {% else %}In linea con le previsioni.{% endif %}
+        <span class="muted">Brier {{ c.brier }}</span>
+      </p>
+      <table class="bt-table">
+        <tr><th>Fascia</th><th>Casi</th><th>Previsto</th><th>Reale</th><th></th></tr>
+        {% for row in c.rows %}
+        <tr>
+          <td>{{ row.bucket }}</td><td>{{ row.count }}</td><td>{{ row.predicted }}%</td>
+          <td class="{% if row.count >= 10 and row.actual < row.predicted - 5 %}neg{% elif row.count >= 10 and row.actual > row.predicted + 5 %}pos{% endif %}">{{ row.actual }}%</td>
+          <td style="width:30%"><span class="bt-bar" style="width: {{ row.actual }}%"></span></td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if r.value_summary %}
+  <h2 class="section-title">Value bet simulate (1X2, Over/Under, GG/NG)</h2>
+  <p class="bt-note">Puntata di 1 unità alla quota di apertura ogni volta che probabilità del modello × quota
+    supera {{ r.value_threshold }}. "Batte la chiusura" = la quota presa era migliore di quella subito prima del
+    calcio d'inizio: è il segnale più affidabile di un vantaggio reale, molto prima che si veda nei profitti.</p>
+  <div class="bt-panel">
+    <table class="bt-table">
+      <tr><th>Mercato</th><th>Giocate</th><th>Vinte</th><th>Profitto</th><th>ROI</th><th>CLV medio</th><th>Batte la chiusura</th></tr>
+      {% for v in r.value_summary %}
+      <tr {% if v.market == "Totale" %}style="font-weight:600"{% endif %}>
+        <td>{{ v.market }}</td><td>{{ v.bets }}</td><td>{{ v.won }}</td>
+        <td class="{{ 'pos' if v.profit >= 0 else 'neg' }}">{{ "%+.2f" | format(v.profit) }}u</td>
+        <td class="{{ 'pos' if v.roi is not none and v.roi >= 0 else 'neg' }}">{{ "%+.1f%%" | format(v.roi) if v.roi is not none else "—" }}</td>
+        <td class="{{ 'pos' if v.clv is not none and v.clv >= 0 else 'neg' }}">{{ "%+.1f%%" | format(v.clv) if v.clv is not none else "—" }}</td>
+        <td>{{ "%d%%" | format(v.beat_close_pct) if v.beat_close_pct is not none else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+
+  {% if r.my_bets %}
+  <h2 class="section-title">Le tue giocate</h2>
+  <div class="bt-panel">
+    <table class="bt-table">
+      <tr><th>Tipo</th><th>Giocate</th><th>Vinte</th><th>Puntato</th><th>Profitto</th><th>ROI</th></tr>
+      {% for b in r.my_bets %}
+      <tr>
+        <td>{{ b.bet_type }}</td><td>{{ b.count }}</td><td>{{ b.won }}</td><td>{{ "%.2f" | format(b.staked) }}</td>
+        <td class="{{ 'pos' if b.profit >= 0 else 'neg' }}">{{ "%+.2f" | format(b.profit) }}</td>
+        <td class="{{ 'pos' if b.roi is not none and b.roi >= 0 else 'neg' }}">{{ "%+.1f%%" | format(b.roi) if b.roi is not none else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+
+  {% if r.value_bets %}
+  <h2 class="section-title">Ultime value bet simulate</h2>
+  <div class="bt-panel">
+    <table class="bt-table">
+      <tr><th>Partita</th><th>Data</th><th>Mercato</th><th>Prob.</th><th>Quota apertura</th><th>Chiusura</th><th>CLV</th><th>Esito</th></tr>
+      {% for v in r.value_bets %}
+      <tr>
+        <td>{{ v.match }}</td><td>{{ v.date }}</td><td>{{ v.market }}</td><td>{{ v.prob }}%</td>
+        <td>{{ v.odds_open }}</td><td>{{ v.odds_close or "—" }}</td>
+        <td class="{{ 'pos' if v.clv is not none and v.clv >= 0 else 'neg' }}">{{ "%+.1f%%" | format(v.clv) if v.clv is not none else "—" }}</td>
+        <td class="{{ 'pos' if v.won else 'neg' }}">{{ v.score }} {{ "✓" if v.won else "✗" }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

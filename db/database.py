@@ -296,8 +296,9 @@ def settle_prediction_log(match_key: str, home_goals: int, away_goals: int,
                 actual_scorers = ?, actual_cards = ?, settled_at = ?
             WHERE match_key = ? AND settled_at IS NULL
         """, (home_goals, away_goals,
-              json.dumps(scorers or [], ensure_ascii=False),
-              json.dumps(cards or [], ensure_ascii=False),
+              # None = dettagli non disponibili (diverso da "nessun marcatore/ammonito")
+              None if scorers is None else json.dumps(scorers, ensure_ascii=False),
+              None if cards is None else json.dumps(cards, ensure_ascii=False),
               now, match_key))
         conn.commit()
     except Exception as e:

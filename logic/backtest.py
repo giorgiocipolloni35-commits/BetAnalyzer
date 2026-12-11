@@ -1,0 +1,322 @@
+"""
+Backtest: chiusura delle previsioni e misura del vantaggio del modello.
+
+- settle_pending(): collega ogni previsione aperta alla partita giocata
+  (elenco football-data + cache dei dettagli) e registra risultato,
+  marcatori e ammoniti.
+- build_report(): taratura per mercato (quando il modello dice 60%, succede
+  davvero 6 volte su 10?), resa simulata delle value bet sul 1X2 / Over /
+  GG con le quote di apertura, confronto con la quota di chiusura (CLV) e
+  resa delle scommesse vere in "Le mie scommesse".
+"""
+
+import json
+import logging
+import os
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+
+logger = logging.getLogger(__name__)
+
+# Una previsione conta come "value bet" se probabilità × quota supera questa soglia
+VALUE_THRESHOLD = 1.05
+# Dopo quanti giorni una partita senza dettagli si chiude solo col risultato
+DETAILS_GRACE_DAYS = 4
+
+
+def _parse_dt(value):
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        try:
+            return datetime.strptime(str(value)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+
+
+# ─────────────────────────────────────────────
+# Chiusura delle previsioni
+# ─────────────────────────────────────────────
+def settle_pending(pa=None):
+    """Chiude le previsioni di partite già giocate. Ritorna quante ne ha chiuse."""
+    from db.database import DB_PATH, settle_prediction_log, _get_conn
+    from scraper.penalties import LEAGUE_CODES, PenaltyAnalyzer, CACHE_DIR
+    from scraper.sofascore_details import _team_similarity
+
+    conn = _get_conn()
+    rows = conn.execute("""SELECT match_key, home_team, away_team, league, match_date
+                           FROM prediction_log WHERE settled_at IS NULL""").fetchall()
+    conn.close()
+    if not rows:
+        logger.info("Backtest: nessuna previsione da chiudere")
+        return 0
+
+    now = datetime.now(timezone.utc)
+    pending = [r for r in rows if (_parse_dt(r["match_date"]) or now) < now - timedelta(hours=2)]
+    if not pending:
+        logger.info(f"Backtest: {len(rows)} previsioni aperte, nessuna partita ancora finita")
+        return 0
+
+    pa = pa or PenaltyAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY"))
+    finished = {}   # code → elenco partite finite
+    caches = {}     # code → cache dettagli
+
+    def finished_list(code):
+        if code not in finished:
+            data = pa._get(f"/competitions/{code}/matches", params={"status": "FINISHED"}) or {}
+            finished[code] = data.get("matches", [])
+        return finished[code]
+
+    def cache_for(code):
+        if code not in caches:
+            try:
+                with open(os.path.join(CACHE_DIR, f"{code}_matches.json")) as f:
+                    caches[code] = json.load(f)
+            except Exception:
+                caches[code] = {}
+        return caches[code]
+
+    settled = 0
+    for r in pending:
+        kickoff = _parse_dt(r["match_date"])
+        best = None
+        best_sim = 0.0
+        # Prima il campionato indicato nella previsione ("Serie A" → italy_serie_a):
+        # di solito basta una sola richiesta a football-data
+        hint = (r["league"] or "").lower().replace(" ", "_")
+        ordered = sorted(LEAGUE_CODES.items(), key=lambda kv: not (hint and hint in kv[0]))
+        for league_key, code in ordered:
+            if code == "WC":
+                continue
+            for m in finished_list(code):
+                mdt = _parse_dt(m.get("utcDate"))
+                if kickoff and mdt and abs((mdt - kickoff).total_seconds()) > 36 * 3600:
+                    continue
+                sim = (_team_similarity(r["home_team"], m["homeTeam"].get("name", "")) +
+                       _team_similarity(r["away_team"], m["awayTeam"].get("name", ""))) / 2
+                if sim > best_sim:
+                    best, best_sim = (code, m), sim
+            if best_sim >= 0.95:
+                break
+        if not best or best_sim < 0.75:
+            continue
+
+        code, m = best
+        ft = (m.get("score") or {}).get("fullTime") or {}
+        if ft.get("home") is None:
+            continue
+        detail = cache_for(code).get(str(m["id"]))
+        has_details = bool(detail and (detail.get("lineup_ids") or detail.get("goals") or detail.get("cards")))
+        if has_details:
+            scorers = sorted({g.get("scorer") for g in detail.get("goals", [])
+                              if g.get("scorer") and g.get("type") != "OWN"})
+            # Qualsiasi cartellino (giallo, doppio giallo, rosso): così si paga il mercato "ammonito"
+            cards = sorted({c.get("player") for c in detail.get("cards", []) if c.get("player")})
+        else:
+            match_dt = _parse_dt(m.get("utcDate")) or now
+            if now - match_dt < timedelta(days=DETAILS_GRACE_DAYS):
+                continue  # aspetta i dettagli, altrimenti marcatori/cartellini risultano tutti sbagliati
+            scorers = cards = None
+        settle_prediction_log(r["match_key"], ft["home"], ft["away"], scorers, cards)
+        settled += 1
+        logger.info(f"  ✅ Chiusa: {r['home_team']} - {r['away_team']} {ft['home']}-{ft['away']}"
+                    f"{'' if has_details else ' (senza dettagli)'}")
+
+    logger.info(f"Backtest: chiuse {settled} previsioni su {len(pending)} di partite finite")
+    return settled
+
+
+# ─────────────────────────────────────────────
+# Report
+# ─────────────────────────────────────────────
+def _calibration(points):
+    """points: [(probabilità %, 0/1)] → fasce da 10 punti con previsto vs reale."""
+    buckets = defaultdict(lambda: [0, 0, 0.0])  # n, successi, somma prob
+    for prob, hit in points:
+        b = min(int(prob // 10) * 10, 90)
+        buckets[b][0] += 1
+        buckets[b][1] += hit
+        buckets[b][2] += prob
+    rows = []
+    for b in sorted(buckets):
+        n, hits, psum = buckets[b]
+        rows.append({"bucket": f"{b}-{b + 10}%", "count": n,
+                     "predicted": round(psum / n, 1), "actual": round(hits / n * 100, 1)})
+    n = len(points)
+    expected = sum(p for p, _ in points) / 100
+    hits = sum(h for _, h in points)
+    return {
+        "rows": rows,
+        "count": n,
+        "expected_hits": round(expected, 1),
+        "actual_hits": hits,
+        # Brier: 0 perfetto, 0.25 = tirare a indovinare su eventi 50/50
+        "brier": round(sum((p / 100 - h) ** 2 for p, h in points) / n, 3) if n else None,
+    }
+
+
+def _name_hit(name, actual_names):
+    name = (name or "").lower().strip()
+    if not name:
+        return False
+    surname = name.split()[-1]
+    for a in actual_names:
+        a = a.lower().strip()
+        if name in a or a in name:
+            return True
+        if len(name.split()) >= 2 and len(a.split()) >= 2 and a.split()[-1] == surname:
+            return True
+    return False
+
+
+def _odds_by_time(conn, match_key, kickoff):
+    """Quote di apertura e di chiusura (ultima prima del calcio d'inizio).
+    Preferisce Pinnacle, il riferimento più affidabile per la chiusura."""
+    for bk in ("Pinnacle", "Betfair Exchange", None):
+        if bk:
+            snaps = conn.execute("""SELECT * FROM odds_snapshots WHERE match_key = ? AND bookmaker = ?
+                                    ORDER BY snapshot_at""", (match_key, bk)).fetchall()
+        else:
+            top = conn.execute("""SELECT bookmaker FROM odds_snapshots WHERE match_key = ?
+                                  GROUP BY bookmaker ORDER BY COUNT(*) DESC LIMIT 1""", (match_key,)).fetchone()
+            if not top:
+                return None, None, None
+            snaps = conn.execute("""SELECT * FROM odds_snapshots WHERE match_key = ? AND bookmaker = ?
+                                    ORDER BY snapshot_at""", (match_key, top["bookmaker"])).fetchall()
+        if kickoff:
+            snaps = [s for s in snaps if (_parse_dt(s["snapshot_at"]) or kickoff) <= kickoff]
+        if snaps:
+            return snaps[0], snaps[-1], (bk or top["bookmaker"])
+    return None, None, None
+
+
+MARKETS = [
+    # mercato, colonna probabilità modello, colonna quota, esito vinto?
+    ("1", "model_home_win", "home_odds", lambda h, a: h > a),
+    ("X", "model_draw", "draw_odds", lambda h, a: h == a),
+    ("2", "model_away_win", "away_odds", lambda h, a: h < a),
+    ("Over 2.5", "model_over25", "over25", lambda h, a: h + a > 2),
+    ("Under 2.5", None, "under25", lambda h, a: h + a <= 2),
+    ("GG", "model_gg", "gg", lambda h, a: h > 0 and a > 0),
+    ("NG", None, "ng", lambda h, a: not (h > 0 and a > 0)),
+]
+
+
+def build_report():
+    from db.database import _get_conn
+    conn = _get_conn()
+    try:
+        rows = conn.execute("""SELECT * FROM prediction_log
+                               WHERE settled_at IS NOT NULL AND actual_home_goals IS NOT NULL
+                               ORDER BY match_date""").fetchall()
+        open_count = conn.execute("SELECT COUNT(*) FROM prediction_log WHERE settled_at IS NULL").fetchone()[0]
+
+        calib = {"1X2": [], "Over 2.5": [], "GG": [], "Cartellini": [], "Marcatori": []}
+        value_bets = defaultdict(lambda: {"bets": 0, "won": 0, "staked": 0.0, "profit": 0.0,
+                                          "clv_sum": 0.0, "clv_n": 0, "beat_close": 0})
+        value_list = []
+        for r in rows:
+            h, a = r["actual_home_goals"], r["actual_away_goals"]
+            probs = {"1": r["model_home_win"], "X": r["model_draw"], "2": r["model_away_win"]}
+            if all(v is not None for v in probs.values()):
+                for k, won in (("1", h > a), ("X", h == a), ("2", h < a)):
+                    calib["1X2"].append((probs[k], int(won)))
+            if r["model_over25"] is not None:
+                calib["Over 2.5"].append((r["model_over25"], int(h + a > 2)))
+            if r["model_gg"] is not None:
+                calib["GG"].append((r["model_gg"], int(h > 0 and a > 0)))
+
+            if r["card_picks_json"] and r["actual_cards"] is not None:
+                actual = json.loads(r["actual_cards"])
+                for p in json.loads(r["card_picks_json"]):
+                    if p.get("probability") is not None:
+                        calib["Cartellini"].append((float(p["probability"]), int(_name_hit(p.get("player"), actual))))
+            if r["scorer_picks_json"] and r["actual_scorers"] is not None:
+                actual = json.loads(r["actual_scorers"])
+                for p in json.loads(r["scorer_picks_json"]):
+                    if p.get("probability") is not None:
+                        calib["Marcatori"].append((float(p["probability"]), int(_name_hit(p.get("player"), actual))))
+
+            # Value bet simulate: puntata 1 alla quota di apertura quando prob × quota > soglia
+            kickoff = _parse_dt(r["match_date"])
+            first, last, bookmaker = _odds_by_time(conn, r["match_key"], kickoff)
+            if not first:
+                continue
+            for market, prob_col, odds_col, won_fn in MARKETS:
+                if prob_col is None:
+                    base = {"Under 2.5": "model_over25", "NG": "model_gg"}[market]
+                    prob = None if r[base] is None else 100 - r[base]
+                else:
+                    prob = r[prob_col]
+                odds_open, odds_close = first[odds_col], last[odds_col]
+                if prob is None or not odds_open or odds_open <= 1:
+                    continue
+                if prob / 100 * odds_open < VALUE_THRESHOLD:
+                    continue
+                won = won_fn(h, a)
+                v = value_bets[market]
+                v["bets"] += 1
+                v["won"] += int(won)
+                v["staked"] += 1
+                v["profit"] += (odds_open - 1) if won else -1
+                clv = None
+                if odds_close and odds_close > 1:
+                    clv = odds_open / odds_close - 1
+                    v["clv_sum"] += clv
+                    v["clv_n"] += 1
+                    v["beat_close"] += int(odds_open > odds_close)
+                value_list.append({
+                    "match": f"{r['home_team']} - {r['away_team']}", "date": (r["match_date"] or "")[:10],
+                    "market": market, "prob": round(prob, 1), "odds_open": odds_open,
+                    "odds_close": odds_close, "clv": None if clv is None else round(clv * 100, 1),
+                    "won": won, "score": f"{h}-{a}", "bookmaker": bookmaker,
+                })
+
+        value_summary = []
+        tot = {"bets": 0, "won": 0, "staked": 0.0, "profit": 0.0, "clv_sum": 0.0, "clv_n": 0, "beat_close": 0}
+        for market, *_ in MARKETS:
+            v = value_bets.get(market)
+            if not v:
+                continue
+            for k in tot:
+                tot[k] += v[k]
+            value_summary.append(_value_row(market, v))
+        if tot["bets"]:
+            value_summary.append(_value_row("Totale", tot))
+
+        # Scommesse vere
+        mine = conn.execute("""SELECT bet_type, COUNT(*) n, SUM(stake) staked, SUM(profit) profit,
+                                      SUM(result = 'won') won
+                               FROM my_bets WHERE result IN ('won', 'lost')
+                               GROUP BY bet_type ORDER BY n DESC""").fetchall()
+        my_bets = [{"bet_type": m["bet_type"], "count": m["n"], "won": m["won"] or 0,
+                    "staked": round(m["staked"] or 0, 2), "profit": round(m["profit"] or 0, 2),
+                    "roi": round((m["profit"] or 0) / m["staked"] * 100, 1) if m["staked"] else None}
+                   for m in mine]
+
+        return {
+            "settled": len(rows),
+            "open": open_count,
+            "calibration": {k: _calibration(v) for k, v in calib.items() if v},
+            "value_summary": value_summary,
+            "value_bets": list(reversed(value_list))[:100],
+            "my_bets": my_bets,
+            "value_threshold": VALUE_THRESHOLD,
+        }
+    finally:
+        conn.close()
+
+
+def _value_row(market, v):
+    return {
+        "market": market,
+        "bets": v["bets"],
+        "won": v["won"],
+        "profit": round(v["profit"], 2),
+        "roi": round(v["profit"] / v["staked"] * 100, 1) if v["staked"] else None,
+        "clv": round(v["clv_sum"] / v["clv_n"] * 100, 1) if v["clv_n"] else None,
+        "beat_close_pct": round(v["beat_close"] / v["clv_n"] * 100) if v["clv_n"] else None,
+    }

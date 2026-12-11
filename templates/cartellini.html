@@ -202,9 +202,9 @@ function _formatDate(isoStr) {
                         // Lineup status badge (from worker lineup cache)
                         var lineupBadge = '';
                         if (p.lineup_status === 'bench') {
-                            lineupBadge = ' <span class="lineup-badge lineup-bench">⚪ PANCHINA</span>';
+                            lineupBadge = ' <span class="lineup-badge lineup-bench">⚪ PANCHINA' + (p.probability_full != null ? ' (da titolare ' + p.probability_full + '%)' : '') + '</span>';
                         } else if (p.lineup_status === 'out') {
-                            lineupBadge = ' <span class="lineup-badge lineup-out">🚫 FUORI ROSA</span>';
+                            lineupBadge = ' <span class="lineup-badge lineup-out">🚫 NON IN DISTINTA</span>';
                         } else if (p.lineup_status === 'starter') {
                             lineupBadge = ' <span class="lineup-badge lineup-starter">✅ TITOLARE</span>';
                         }

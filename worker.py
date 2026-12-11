@@ -458,37 +458,34 @@ class BetAnalyzerWorker:
                 continue
         return None
 
-    def _get_sofascore_lineups(self, home: str, away: str, league_key: str) -> dict | None:
-        """Fetch lineups from Sofascore API for leagues not covered by Sportmonks."""
-        event_id = self._find_sofascore_event(home, away, league_key)
-        if not event_id:
-            logger.debug(f"Sofascore: match {home} vs {away} non trovato")
+    def _get_sofascore_lineups(self, home: str, away: str, league_key: str, kickoff_utc=None) -> dict | None:
+        """Formazioni UFFICIALI da Sofascore (via proxy) per tutti i campionati.
+
+        Restituisce None finché Sofascore ha solo le formazioni probabili.
+        """
+        from scraper.penalties import LEAGUE_CODES
+        from scraper.sofascore_details import find_upcoming_event, confirmed_lineups
+        code = LEAGUE_CODES.get(league_key)
+        if not code:
             return None
-
         try:
-            # 2. Fetch lineups
-            r2 = requests.get(
-                f"https://www.sofascore.com/api/v1/event/{event_id}/lineups",
-                headers=self._SOFASCORE_HEADERS, timeout=10,
-            )
-            if r2.status_code != 200:
+            kickoff_ts = kickoff_utc.timestamp() if hasattr(kickoff_utc, "timestamp") else None
+            event_id = find_upcoming_event(code, home, away, kickoff_ts)
+            if not event_id:
+                logger.debug(f"Sofascore: match {home} vs {away} non trovato")
+                return None
+            data = confirmed_lineups(event_id)
+            if not data:
                 return None
 
-            data = r2.json()
-            home_data = data.get("home", {})
-            away_data = data.get("away", {})
+            pos_map = {"G": "Goalkeeper", "D": "Defender", "M": "Midfielder", "F": "Forward"}
 
-            if not home_data.get("players") or not away_data.get("players"):
-                return None
-
-            # 3. Parse into same format as Sportmonks lineups
             def _parse_players(team_data, is_starter=True):
                 players = []
                 for p in team_data.get("players", []):
                     if bool(p.get("substitute")) != (not is_starter):
                         continue
                     pl = p.get("player", {})
-                    pos_map = {"G": "Goalkeeper", "D": "Defender", "M": "Midfielder", "F": "Forward"}
                     players.append({
                         "name": pl.get("name", ""),
                         "number": pl.get("shirtNumber"),
@@ -496,21 +493,17 @@ class BetAnalyzerWorker:
                     })
                 return players
 
+            home_data, away_data = data.get("home", {}), data.get("away", {})
             result = {
                 "home": _parse_players(home_data, True),
                 "away": _parse_players(away_data, True),
                 "home_bench": _parse_players(home_data, False),
                 "away_bench": _parse_players(away_data, False),
-                "formation": {
-                    "home": home_data.get("formation"),
-                    "away": away_data.get("formation"),
-                },
+                "formation": {"home": home_data.get("formation"), "away": away_data.get("formation")},
             }
-
-            logger.info(f"✅ Sofascore lineups: {len(result['home'])}+{len(result['away'])} titolari, "
+            logger.info(f"✅ Sofascore lineups ufficiali: {len(result['home'])}+{len(result['away'])} titolari, "
                         f"formation {result['formation']['home']} vs {result['formation']['away']}")
             return result
-
         except Exception as e:
             logger.warning(f"Sofascore lineup error: {e}")
             return None
@@ -1032,6 +1025,9 @@ class BetAnalyzerWorker:
                     if lineups_data.get("home") and lineups_data.get("away"):
                         official_lineups = lineups_data
                 except: pass
+            if not official_lineups:
+                # Stesse formazioni ufficiali che il ciclo ha appena trovato su Sofascore
+                official_lineups = self._get_sofascore_lineups(home, away, league_key, m_dict.get("kickoff_utc"))
 
             # 2. Dati completi: Roster, Stats squadra, Marcatori, Cartellini, Assenze
             codes = {"italy_serie_a": "SA", "england_premier_league": "PL", "spain_la_liga": "PD", "germany_bundesliga": "BL1", "france_ligue_1": "FL1", "netherlands_eredivisie": "DED", "champions_league": "CL", "england_championship": "ELC", "portugal_primeira_liga": "PPL", "denmark_superliga": "DSU", "scotland_premiership": "SPL", "brazil_serie_a": "BSA"}
@@ -1867,19 +1863,15 @@ REGOLE DI FORMATTAZIONE TASSATIVE (NON DEROGARE MAI):
                         logger.warning(f"⚠️  Errore recupero formazioni per {label}: {e}")
 
                     if not official_lineups:
-                        # Fallback Sofascore per campionati non coperti da Sportmonks (es. BSA)
-                        _sm_covered = set(self.sm.league_map.keys())
-                        if m["league_key"] not in _sm_covered:
-                            official_lineups = self._get_sofascore_lineups(m["home"], m["away"], m["league_key"])
-                            if official_lineups:
-                                logger.info(f"📋 {label} — FORMAZIONI SOFASCORE! Home={len(official_lineups.get('home',[]))}, Away={len(official_lineups.get('away',[]))}")
-                            elif minutes_to <= 20:
-                                logger.info(f"📋 {label} — nessuna formazione disponibile, invio alert senza")
-                            else:
-                                logger.info(f"⏳ {label} — formazioni Sofascore non ancora disponibili, riprovo tra {self.CHECK_INTERVAL}s")
-                                continue
+                        # Sofascore per tutti i campionati (Sportmonks non è più attivo e
+                        # get_official_lineups restituisce sempre vuoto)
+                        official_lineups = self._get_sofascore_lineups(m["home"], m["away"], m["league_key"], kickoff)
+                        if official_lineups:
+                            logger.info(f"📋 {label} — FORMAZIONI SOFASCORE! Home={len(official_lineups.get('home',[]))}, Away={len(official_lineups.get('away',[]))}")
+                        elif minutes_to <= 20:
+                            logger.info(f"📋 {label} — nessuna formazione ufficiale, invio alert senza")
                         else:
-                            logger.info(f"⏳ {label} — formazioni non ancora disponibili, riprovo tra {self.CHECK_INTERVAL}s")
+                            logger.info(f"⏳ {label} — formazioni ufficiali non ancora disponibili, riprovo tra {self.CHECK_INTERVAL}s")
                             continue
 
                     # 6b. Salva lineup in cache per cartellini/marcatori
