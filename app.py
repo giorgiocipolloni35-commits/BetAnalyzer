@@ -1498,6 +1498,9 @@ def api_xg_ev():
                         "implied_prob": round(implied_prob, 1),
                         "odds": round(odds, 2),
                         "ev_pct": round(ev_pct, 1),
+                        # Oltre il 20% sui mercati principali è quasi sempre un errore
+                        # di dati del modello, non un'occasione
+                        "suspect": ev_pct > 20,
                     }
                     ev_markets.append(ev_entry)
                     if best_ev is None or ev_pct > best_ev["ev_pct"]:

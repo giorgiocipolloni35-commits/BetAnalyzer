@@ -433,17 +433,19 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (d.best_ev) {
                     const evEl = el.querySelector('.ev-best');
                     const evPct = d.best_ev.ev_pct;
-                    evEl.textContent = (evPct >= 0 ? '+' : '') + evPct.toFixed(1) + '% ' + d.best_ev.market;
-                    evEl.style.color = evPct > 5 ? '#10b981' : evPct > 0 ? '#fbbf24' : '#ef4444';
-                    evEl.title = 'Prob.modello ' + d.best_ev.model_prob + '% vs implicita ' + d.best_ev.implied_prob + '% | Quota ' + d.best_ev.odds;
+                    evEl.textContent = (evPct >= 0 ? '+' : '') + evPct.toFixed(1) + '% ' + d.best_ev.market + (d.best_ev.suspect ? ' ⚠️ sospetto' : '');
+                    evEl.style.color = d.best_ev.suspect ? '#94a3b8' : evPct > 5 ? '#10b981' : evPct > 0 ? '#fbbf24' : '#ef4444';
+                    evEl.title = (d.best_ev.suspect ? 'EV troppo alto per essere reale: probabile errore nei dati del modello. ' : '') + 'Prob.modello ' + d.best_ev.model_prob + '% vs implicita ' + d.best_ev.implied_prob + '% | Quota ' + d.best_ev.odds;
                 }
                 el.style.display = 'flex';
 
                 // Value Bets: mostra badge + dettaglio per EV > 5%
-                const valueBets = (d.ev_markets || []).filter(e => e.ev_pct > 5);
-                if (valueBets.length > 0) {
+                // Value solo tra 5% e 20%: oltre è "sospetto" (probabile errore di dati)
+                const valueBets = (d.ev_markets || []).filter(e => e.ev_pct > 5 && !e.suspect);
+                const suspectBets = (d.ev_markets || []).filter(e => e.suspect);
+                if (valueBets.length > 0 || suspectBets.length > 0) {
                     const badge = el.querySelector('.value-bet-badge');
-                    if (badge) {
+                    if (badge && valueBets.length > 0) {
                         badge.style.display = 'inline-flex';
                         badge.textContent = '💎 ' + valueBets.length + ' VALUE';
                     }
@@ -454,6 +456,11 @@ document.addEventListener('DOMContentLoaded', function() {
                             const cls = vb.ev_pct >= 10 ? 'vb-hot' : 'vb-warm';
                             html += `<span class="vb-chip ${cls}" title="Modello ${vb.model_prob}% vs Book ${vb.implied_prob}%">`;
                             html += `${vb.market} @${vb.odds} → <strong>+${vb.ev_pct.toFixed(1)}%</strong>`;
+                            html += `</span>`;
+                        });
+                        suspectBets.forEach(vb => {
+                            html += `<span class="vb-chip" style="opacity:.6;border-style:dashed" title="EV troppo alto per essere reale: probabile errore nei dati del modello (prob. ${vb.model_prob}% vs book ${vb.implied_prob}%). Non giocare su questa base.">`;
+                            html += `⚠️ ${vb.market} @${vb.odds} → +${vb.ev_pct.toFixed(1)}% sospetto`;
                             html += `</span>`;
                         });
                         html += '</div>';

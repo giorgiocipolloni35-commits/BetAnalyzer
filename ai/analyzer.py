@@ -353,8 +353,58 @@ def _build_user_prompt(match: Match, standings: list = None, form_home: list = N
 #  Analisi AI                                                          #
 # ------------------------------------------------------------------ #
 
+# Una stima che si discosta dal modello statistico oltre questa soglia di EV
+# di solito è un errore di dati, non un'occasione
+SUSPECT_EV = 20.0
+
+
+def model_market_probs(lambda_home: float, lambda_away: float, aggregates: dict = None) -> dict:
+    """Probabilità (%) per mercato dai gol attesi del modello (Poisson).
+    Per 1/X/2 e Over/Under 2.5 usa le probabilità già corrette del modello, se ci sono."""
+    import math
+    if not lambda_home or not lambda_away:
+        return {}
+
+    def pois(k, lam):
+        return math.exp(-lam) * lam ** k / math.factorial(k)
+
+    ph = [pois(k, lambda_home) for k in range(11)]
+    pa = [pois(k, lambda_away) for k in range(11)]
+    p1 = px = p2 = 0.0
+    tot = {}
+    gg = 0.0
+    for i, a in enumerate(ph):
+        for j, b in enumerate(pa):
+            p = a * b
+            if i > j: p1 += p
+            elif i == j: px += p
+            else: p2 += p
+            tot[i + j] = tot.get(i + j, 0) + p
+            if i > 0 and j > 0: gg += p
+    over = lambda line: sum(v for g, v in tot.items() if g > line)
+    probs = {
+        "1": p1, "X": px, "2": p2,
+        "OVER 1.5": over(1.5), "OVER 2.5": over(2.5), "OVER 3.5": over(3.5),
+        "GG": gg,
+    }
+    probs = {k: v * 100 for k, v in probs.items()}
+    agg = aggregates or {}
+    for key, market in (("home_win", "1"), ("draw", "X"), ("away_win", "2"), ("over_25", "OVER 2.5")):
+        if agg.get(key):
+            probs[market] = float(agg[key])
+    probs["UNDER 1.5"] = 100 - probs["OVER 1.5"]
+    probs["UNDER 2.5"] = 100 - probs["OVER 2.5"]
+    probs["UNDER 3.5"] = 100 - probs["OVER 3.5"]
+    probs["NG"] = 100 - probs["GG"]
+    probs["1X"] = probs["1"] + probs["X"]
+    probs["X2"] = probs["X"] + probs["2"]
+    probs["12"] = probs["1"] + probs["2"]
+    return {k: round(v, 1) for k, v in probs.items()}
+
+
 def analyze_match(match: Match, client: OpenAI, model: str,
-                  standings: list = None, form_home: list = None, form_away: list = None) -> list[Recommendation]:
+                  standings: list = None, form_home: list = None, form_away: list = None,
+                  model_probs: dict = None) -> list[Recommendation]:
     """Chiama l'AI e restituisce una lista di raccomandazioni (max 3)."""
     prompt = _build_user_prompt(match, standings, form_home, form_away)
 
@@ -403,8 +453,12 @@ def analyze_match(match: Match, client: OpenAI, model: str,
             if has_odds:
                 # Guardrail: limita la deviazione della probabilità AI
                 # rispetto alla probabilità implicita nelle quote
-                MAX_DEVIATION = 15.0  # punti percentuali
-                MAX_EV = 25.0  # EV massimo realistico
+                # Stretti di proposito: sui mercati principali un vantaggio reale è di
+                # pochi punti. Prima (15 punti, EV fino a 25%) l'AI poteva "vedere"
+                # valore quasi ovunque e le 5 stelle misuravano solo il disaccordo
+                # col bookmaker.
+                MAX_DEVIATION = 5.0  # punti percentuali
+                MAX_EV = 10.0  # EV massimo realistico
 
                 implied_prob = 100.0 / best_odds
 
@@ -422,20 +476,41 @@ def analyze_match(match: Match, client: OpenAI, model: str,
 
                 is_play = bool(item.get("play", False)) and calculated_ev_pct > 2
 
+                # Controllo incrociato col modello statistico: se per il modello la
+                # giocata è in perdita, l'AI da sola non basta per proporla
+                model_note = ""
+                mp = (model_probs or {}).get(market)
+                if mp is not None:
+                    model_ev_pct = round((mp / 100) * best_odds * 100 - 100, 1)
+                    if is_play and model_ev_pct <= 0:
+                        is_play = False
+                        model_note = (f"\n[SKIP: il modello statistico la considera in perdita — "
+                                      f"prob. {mp:.1f}%, EV {model_ev_pct:+.1f}%]")
+                    elif model_ev_pct > SUSPECT_EV:
+                        model_note = (f"\n[Modello statistico: EV {model_ev_pct:+.1f}%, troppo alto per essere "
+                                      f"reale (probabile errore nei dati): conferma non affidabile]")
+                    else:
+                        model_note = f"\n[Modello statistico: prob. {mp:.1f}%, EV {model_ev_pct:+.1f}%]"
+
                 if is_play:
-                    if calculated_ev_pct >= 15:
+                    if calculated_ev_pct >= 7:
                         confidence = "Alta"
-                    elif calculated_ev_pct >= 8:
+                    elif calculated_ev_pct >= 4:
                         confidence = "Media"
                     else:
                         confidence = "Moderata"
-                    value_rating = min(10.0, max(5.0, calculated_ev_pct * 0.3 + 5))
+                    value_rating = min(10.0, max(5.0, calculated_ev_pct * 0.5 + 5))
+                    if mp is not None and model_ev_pct > SUSPECT_EV:
+                        # Il modello "conferma" con un EV irrealistico: non vale come conferma
+                        confidence = "Moderata"
+                        value_rating = min(value_rating, 6.0)
                 else:
                     confidence = "Basso"
                     value_rating = max(0.0, min(4.0, calculated_ev_pct * 0.3 + 2))
 
                 reasoning = item.get("reasoning", "")
                 reasoning += f"\n[EV: {calculated_ev_pct:+.1f}% | Prob.stimata: {your_prob:.1f}% | Prob.implicita: {implied_prob:.1f}% | Quota: {best_odds:.2f}]"
+                reasoning += model_note
             else:
                 # Modalità senza quote — analisi basata solo su dati statistici
                 calculated_ev_pct = 0.0
@@ -567,6 +642,34 @@ def analyze_all(matches: list[Match], api_key: str, model: str,
             match.matchday = ref_info.get("matchday")
 
     total = len(matches)
+    # Probabilità del modello statistico (gol attesi, Poisson) per il controllo
+    # incrociato delle giocate proposte dall'AI
+    model_probs_by_match = {}
+    if fd_api_key:
+        try:
+            from scraper.correct_score import CorrectScoreAnalyzer
+            csa = CorrectScoreAnalyzer(fd_api_key)
+            cs_by_league = {}
+            for match in matches:
+                lk = _league_key_from_name(match.league)
+                if not lk:
+                    continue
+                if lk not in cs_by_league:
+                    try:
+                        cs_by_league[lk] = csa.analyze_league(lk).get("matches", [])
+                    except Exception as e:
+                        logger.warning(f"Modello statistico non disponibile per {lk}: {e}")
+                        cs_by_league[lk] = []
+                mh, ma = match.home_team.strip().lower(), match.away_team.strip().lower()
+                for cm in cs_by_league[lk]:
+                    ch, ca = cm["home_team"].strip().lower(), cm["away_team"].strip().lower()
+                    if (mh in ch or ch in mh) and (ma in ca or ca in ma):
+                        model_probs_by_match[match.id] = model_market_probs(
+                            cm.get("lambda_home"), cm.get("lambda_away"), cm.get("aggregates"))
+                        break
+        except Exception as e:
+            logger.warning(f"Modello statistico non disponibile: {e}")
+
     for i, match in enumerate(matches):
         has_odds = bool(match.odds)
         if not has_odds:
@@ -597,7 +700,8 @@ def analyze_all(matches: list[Match], api_key: str, model: str,
 
         match.recommendations = analyze_match(
             match, client, model,
-            standings=standings, form_home=form_home, form_away=form_away
+            standings=standings, form_home=form_home, form_away=form_away,
+            model_probs=model_probs_by_match.get(match.id),
         )
 
     return matches
