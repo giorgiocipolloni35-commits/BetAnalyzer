@@ -63,7 +63,10 @@ def run_nightly_sync():
         try:
             # 1. Recuperiamo tutte le squadre della lega
             url = f"https://api.football-data.org/v4/competitions/{l_id_fd}/teams"
-            res = requests.get(url, headers=headers).json()
+            r = requests.get(url, headers=headers, timeout=30)
+            if r.status_code != 200:
+                logger.error(f"football-data HTTP {r.status_code} per {l_name}: {r.text[:300]}")
+            res = r.json()
             teams = res.get('teams', [])
 
             logger.info(f"Trovate {len(teams)} squadre in {l_name}.")

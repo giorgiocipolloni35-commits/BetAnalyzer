@@ -165,9 +165,10 @@ if __name__ == "__main__":
         logger.info("⏰ Startup after scheduled time — running nightly now...")
         run_nightly()
 
-    logger.info(f"📅 Scheduler avviato")
-    logger.info(f"   Nightly: 04:15 UTC ogni giorno → {scheduler.get_job('nightly').next_run_time}")
-    logger.info(f"   Weekly:  Lunedì 05:00 UTC      → {scheduler.get_job('weekly').next_run_time}")
+    # next_run_time esiste solo dopo scheduler.start(): prima darebbe AttributeError
+    logger.info("📅 Scheduler avviato")
+    logger.info("   Nightly: 04:15 UTC ogni giorno")
+    logger.info("   Weekly:  Lunedì 05:00 UTC")
 
     try:
         scheduler.start()
