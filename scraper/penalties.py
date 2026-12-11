@@ -57,16 +57,32 @@ class PenaltyAnalyzer:
             return self._mem_cache[league_code]
         path = os.path.join(CACHE_DIR, f"{league_code}_matches.json")
         if os.path.exists(path):
-            with open(path, 'r') as f:
-                data = json.load(f)
-                self._mem_cache[league_code] = data
-                return data
+            # Un file scritto da una versione precedente (non atomica) può essere
+            # letto a metà mentre un altro processo lo riscrive: riprova un attimo dopo
+            for attempt in range(3):
+                try:
+                    with open(path, 'r') as f:
+                        data = json.load(f)
+                    self._mem_cache[league_code] = data
+                    return data
+                except json.JSONDecodeError as e:
+                    if attempt == 2:
+                        # Non ripartire da vuota: salvandola si perderebbe la storia
+                        # (stagioni passate). Meglio un errore e il file intatto.
+                        logger.error(f"{league_code}: cache illeggibile ({e})")
+                        raise
+                    time.sleep(1.0)
         return {}
 
     def _save_cache(self, league_code, cache):
         path = os.path.join(CACHE_DIR, f"{league_code}_matches.json")
-        with open(path, 'w') as f:
+        # Scrittura atomica: file temporaneo e poi scambio. Chi legge nel frattempo
+        # (sito, worker, nightly) trova sempre il file intero, vecchio o nuovo.
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, 'w') as f:
             json.dump(cache, f)
+        os.replace(tmp, path)
+        self._mem_cache[league_code] = cache
 
     def get_team_roster(self, team_id: int):
         data = self._get_team_info(team_id)
