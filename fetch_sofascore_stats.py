@@ -144,12 +144,23 @@ POS_MAP = {
 }
 
 
+try:
+    from curl_cffi import requests as _cffi
+except ImportError:
+    _cffi = None
+
+
 # ── HTTP helper ──────────────────────────────────────────────────
 def _get(url: str, retries: int = 3) -> dict | None:
     """GET with retries and polite delay. Uses residential proxy if configured."""
     for attempt in range(retries):
         try:
-            r = requests.get(url, headers=HEADERS, proxies=PROXIES, timeout=30)
+            if _cffi is not None:
+                # Imita il browser anche nella connessione: con requests semplice
+                # Sofascore risponde 403 anche passando dal proxy
+                r = _cffi.get(url, proxies=PROXIES, timeout=30, impersonate="chrome")
+            else:
+                r = requests.get(url, headers=HEADERS, proxies=PROXIES, timeout=30)
             if r.status_code == 200:
                 return r.json()
             if r.status_code == 429:
@@ -160,7 +171,7 @@ def _get(url: str, retries: int = 3) -> dict | None:
             if r.status_code == 404:
                 return None
             logger.warning("HTTP %d for %s", r.status_code, url)
-        except requests.RequestException as e:
+        except Exception as e:
             logger.warning("Request error: %s (attempt %d)", e, attempt + 1)
             time.sleep(3)
     return None
@@ -376,7 +387,13 @@ def fetch_league(league_key: str) -> int:
         return 0
 
     tournament_id = cfg["tournament_id"]
+    # Stagione in corso chiesta a Sofascore; quella scritta in LEAGUES è solo
+    # il ripiego (prima era fissa e a ogni nuova stagione andava aggiornata a mano)
     season_id = cfg["season_id"]
+    _seasons = (_get(f"https://www.sofascore.com/api/v1/unique-tournament/{cfg['tournament_id']}/seasons") or {}).get("seasons") or []
+    if _seasons:
+        season_id = _seasons[0]["id"]
+        logger.info("%s: stagione %s (%s)", league_key, _seasons[0].get("year"), season_id)
     db_league_id = cfg["db_league_id"]
     db_season_id = cfg["db_season_id"]
     label = cfg["label"]
