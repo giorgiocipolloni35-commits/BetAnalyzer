@@ -125,8 +125,11 @@ def _ts(iso):
 class SofascoreDetails:
     """Una istanza per campionato e per giro di aggiornamento."""
 
-    def __init__(self, league_code):
+    def __init__(self, league_code, roster_loader=None):
+        """roster_loader(team_id) → dati squadra football-data con "squad";
+        serve per i campionati di cui il nightly non scarica le rose."""
         self.code = league_code
+        self._roster_loader = roster_loader
         self.tournament = SS_TOURNAMENTS.get(league_code)
         self._events = None
         self._down = False
@@ -202,6 +205,11 @@ class SofascoreDetails:
                 squad = json.load(f).get("squad", [])
         except Exception:
             pass
+        if not squad and self._roster_loader and fd_team_id:
+            try:
+                squad = (self._roster_loader(fd_team_id) or {}).get("squad", [])
+            except Exception as e:
+                logger.warning(f"Rosa {fd_team_id} non disponibile: {e}")
         self._rosters[fd_team_id] = squad
         return squad
 

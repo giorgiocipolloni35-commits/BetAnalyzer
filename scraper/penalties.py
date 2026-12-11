@@ -173,7 +173,7 @@ class PenaltyAnalyzer:
                 try:
                     if ss_details is None:
                         from scraper.sofascore_details import SofascoreDetails
-                        ss_details = SofascoreDetails(league_code)
+                        ss_details = SofascoreDetails(league_code, roster_loader=self._get_team_info)
                     entry = ss_details.build_entry(detail)
                 except Exception as e:
                     # Sofascore bloccato o irraggiungibile: riprova al prossimo giro,
