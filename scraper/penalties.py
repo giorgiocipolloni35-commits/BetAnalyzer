@@ -149,12 +149,22 @@ class PenaltyAnalyzer:
                 to_fetch.append(mid)
         
         ss_details = None  # creato solo se serve
+        fd_free_plan = False  # True quando football-data risponde senza gol/cartellini
+        matches_by_id = {str(m["id"]): m for m in matches_list}
         for i, mid in enumerate(to_fetch):
             if progress_cb: progress_cb(i + 1, len(to_fetch), mid)
-            if i > 0: time.sleep(3.0)
-            
-            detail = self._get(f"/matches/{mid}")
-            if not detail: continue
+
+            if fd_free_plan and matches_by_id.get(mid, {}).get("utcDate"):
+                # Piano gratuito: il dettaglio non aggiunge niente all'elenco partite
+                # (arbitro, orario, squadre e risultato ci sono già). Si risparmia una
+                # chiamata a football-data per partita e il limite di 10 al minuto.
+                detail = matches_by_id[mid]
+            else:
+                if i > 0: time.sleep(3.0)
+                detail = self._get(f"/matches/{mid}")
+                if not detail: continue
+                if "goals" not in detail and "bookings" not in detail:
+                    fd_free_plan = True
 
             if "goals" not in detail and "bookings" not in detail:
                 # Piano football-data senza dettagli: gol, cartellini e formazioni da Sofascore.
