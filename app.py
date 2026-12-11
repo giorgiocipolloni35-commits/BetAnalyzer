@@ -3999,4 +3999,7 @@ if __name__ == "__main__":
     port = int(os.getenv("PORT", 5000))
     logger.info(f"BetAnalyzer avviato su http://localhost:{port}")
     logger.info("BetAnalyzer pronto. In attesa di configurazione dall'utente.")
-    app.run(host="0.0.0.0", port=port, debug=True)
+    # Debug solo se richiesto esplicitamente: il debugger di Werkzeug permette
+    # di eseguire codice sul server e non va mai acceso in produzione.
+    debug = os.getenv("FLASK_DEBUG", "0") == "1"
+    app.run(host="0.0.0.0", port=port, debug=debug)
