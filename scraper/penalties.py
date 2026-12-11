@@ -115,7 +115,27 @@ class PenaltyAnalyzer:
     def _fetch_match_details(self, league_code, matches_list, progress_cb=None):
         cache = self._load_cache(league_code)
         to_fetch = []
-        
+
+        # Il piano gratuito di football-data non restituisce gol, cartellini né formazioni.
+        # Una partita salvata senza dettagli conterebbe come "0 rigori, 0 cartellini" e
+        # falserebbe le medie: le togliamo dalla cache e non le salviamo più.
+        empty = [mid for mid, m in cache.items()
+                 if not m.get("lineup_ids") and not m.get("goals") and not m.get("cards")]
+        if empty:
+            for mid in empty:
+                del cache[mid]
+            self._save_cache(league_code, cache)
+            logger.warning(f"{league_code}: tolte {len(empty)} partite senza dettagli dalla cache")
+
+        # Partite già tentate di recente senza dettagli: non le richiediamo a ogni giro
+        nodetail_path = os.path.join(CACHE_DIR, f"{league_code}_nodetail.json")
+        try:
+            with open(nodetail_path) as f:
+                nodetail = json.load(f)
+        except Exception:
+            nodetail = {}
+        nodetail = {k: t for k, t in nodetail.items() if time.time() - t < 86400 * 3}
+
         # Mapping score from general list
         match_scores = {}
         for m in matches_list:
@@ -123,6 +143,8 @@ class PenaltyAnalyzer:
             match_scores[mid] = m.get("score")
             cached = cache.get(mid)
             # Force fetch if missing, incomplete lineups (< 22 players), no score, or empty substitutions data
+            if mid in nodetail:
+                continue
             if not cached or len(cached.get("lineup_ids", [])) < 22 or "score" not in cached or not cached.get("substitutions"):
                 to_fetch.append(mid)
         
@@ -132,7 +154,12 @@ class PenaltyAnalyzer:
             
             detail = self._get(f"/matches/{mid}")
             if not detail: continue
-            
+
+            if "goals" not in detail and "bookings" not in detail:
+                # Piano senza dettagli: non salvare una partita "vuota"
+                nodetail[mid] = time.time()
+                continue
+
             matchday = detail.get("matchday")
             home_id = detail.get("homeTeam", {}).get("id")
             away_id = detail.get("awayTeam", {}).get("id")
@@ -216,6 +243,13 @@ class PenaltyAnalyzer:
             if (i + 1) % 10 == 0: self._save_cache(league_code, cache)
 
         self._save_cache(league_code, cache)
+        try:
+            with open(nodetail_path, "w") as f:
+                json.dump(nodetail, f)
+        except Exception:
+            pass
+        if nodetail:
+            logger.warning(f"{league_code}: {len(nodetail)} partite senza dettagli (piano football-data gratuito)")
         return cache
 
     def _get_standings(self, league_code):
