@@ -181,7 +181,8 @@
                                     absentHint = ' — INFORTUNATO: ' + (tk.absent_reason || '');
                                 }
                             }
-                            return '<span class="taker-pill ' + cls + '" title="' + tk.player + ': ' + conv + ' segnati (' + pct + '%)' + absentHint + '">' + tk.player.split(' ').pop() + ' <b>' + conv + '</b>' + absentIcon + '</span>';
+                            var prevHint = tk.prev_season ? ' — stagione scorsa (quest\'anno nessun rigore segnato)' : '';
+                            return '<span class="taker-pill ' + cls + '"' + (tk.prev_season ? ' style="opacity:.6"' : '') + ' title="' + tk.player + ': ' + conv + ' segnati (' + pct + '%)' + prevHint + absentHint + '">' + tk.player.split(' ').pop() + ' <b>' + conv + '</b>' + (tk.prev_season ? ' <small>scorsa</small>' : '') + absentIcon + '</span>';
                           }).join('');
 
                     // Factors HTML (shared) — Model v2: 11 factors

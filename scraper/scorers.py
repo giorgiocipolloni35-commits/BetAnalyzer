@@ -65,8 +65,14 @@ class ScorerAnalyzer:
         if has_goals < len(cache) * 0.5:
             return {"matches": [], "error": f"Cache non aggiornata ({has_goals}/{len(cache)} con dati gol). Rilancia il precache."}
 
+        # Partite della stagione in corso: la cache tiene anche la stagione scorsa
+        current_ids = self.pa.current_season_ids(code)
+
+        def _is_cur(mid):
+            return current_ids is None or str(mid) in current_ids
+
         # Build player goal stats
-        player_stats = self._build_player_goal_stats(cache)
+        player_stats = self._build_player_goal_stats(cache, current_ids)
 
         # Build player positions
         player_positions = self.pa._build_player_positions(cache)
@@ -88,7 +94,9 @@ class ScorerAnalyzer:
 
         # Team match count from cache
         team_match_count: dict[int, int] = {}
-        for detail in cache.values():
+        for mid, detail in cache.items():
+            if not _is_cur(mid):
+                continue
             for tid in (detail.get("home_id"), detail.get("away_id")):
                 if tid is not None:
                     team_match_count[tid] = team_match_count.get(tid, 0) + 1
@@ -183,7 +191,9 @@ class ScorerAnalyzer:
 
             picks = []
             for p in home_scorers + away_scorers:
-                if p["matches"] < 5:
+                # Campione minimo su due stagioni (a inizio stagione i titolari
+                # hanno poche presenze quest'anno ma molte l'anno scorso)
+                if p.get("matches_total", p["matches"]) < 5:
                     continue
 
                 raw_gpm = p["goals_per_match"]
@@ -197,7 +207,9 @@ class ScorerAnalyzer:
                 # K=8: with 8 appearances, 50/50 blend; with 30+, almost pure player rate.
                 K_REGRESS = 8
                 league_avg_gpm = league_avg_ga / 11  # avg goals per player ≈ team GA / 11
-                n_matches = max(p["matches"], 1)
+                # Presenze "effettive": quest'anno + stagione scorsa a metà peso,
+                # coerenti con goals_per_match
+                n_matches = max(p.get("matches_eff", p["matches"]), 1)
                 base_prob = (raw_gpm * n_matches + league_avg_gpm * K_REGRESS) / (n_matches + K_REGRESS)
 
                 # MULT 1: Home advantage (+10% home, -5% away)
@@ -221,10 +233,13 @@ class ScorerAnalyzer:
                     position = player_positions.get(pid, "") if pid else ""
                 # v2: detect set piece/penalty scorers — less position penalty
                 penalty_goals = p.get("penalty_goals", 0)
-                has_set_piece_goals = penalty_goals > 0 or (
+                # Rigorista: conta quest'anno; se quest'anno non ha ancora tirato,
+                # vale l'indicazione della stagione scorsa
+                taker_pens = penalty_goals if penalty_goals > 0 else p.get("penalty_goals_prev", 0)
+                has_set_piece_goals = taker_pens > 0 or (
                     position in ("Centre-Back", "Defence", "Left-Back", "Right-Back",
                                  "Defensive Midfield", "Central Midfield", "Midfield")
-                    and p["goals"] >= 2  # scored 2+ → likely set piece specialist
+                    and (p["goals"] + p.get("goals_prev", 0)) >= 2  # scored 2+ → likely set piece specialist
                 )
                 pos_mult = self._position_scoring_mult(position, has_set_piece_goals)
 
@@ -234,8 +249,8 @@ class ScorerAnalyzer:
                 # in 36 matchdays who hasn't scored in 17 matchdays was likely
                 # injured/suspended — effective drought ≈ 17 × (13/36) ≈ 6.
                 drought_md = p.get("drought", 0)
-                total_team_m = team_match_count.get(p["team_id"], 1)
-                attendance_rate = min(1.0, n_matches / max(total_team_m, 1))
+                total_team_m = team_match_count.get(p["team_id"], 0)
+                attendance_rate = min(1.0, p["matches"] / total_team_m) if total_team_m > 0 and p["matches"] > 0 else 1.0
                 eff_drought = round(drought_md * attendance_rate)
 
                 if eff_drought == 0:
@@ -264,10 +279,10 @@ class ScorerAnalyzer:
                 # MULT 6: Penalty taker boost
                 # Players with 2+ penalty goals are likely designated penalty takers
                 penalty_mult = 1.0
-                is_penalty_taker = penalty_goals >= 2
+                is_penalty_taker = taker_pens >= 2 or (penalty_goals >= 1 and p.get("penalty_goals_prev", 0) >= 1)
                 if is_penalty_taker:
                     penalty_mult = 1.15   # penalty takers have ~76% conversion → significant edge
-                elif penalty_goals == 1:
+                elif taker_pens == 1:
                     penalty_mult = 1.05   # might be backup taker
 
                 # MULT 7: Fouls drawn boost (players who win penalties for the team)
@@ -333,6 +348,8 @@ class ScorerAnalyzer:
                     "matches": p["matches"],
                     "goals": p["goals"],
                     "goals_per_match": round(p["goals_per_match"], 2),
+                    "goals_prev": p.get("goals_prev", 0),
+                    "matches_prev": p.get("matches_prev", 0),
                     "probability": score,
                     "position": position,
                     "pos_order": pos_order,
@@ -391,13 +408,22 @@ class ScorerAnalyzer:
         return {"matches": match_results}
 
     @staticmethod
-    def _build_player_goal_stats(cache: dict) -> dict:
+    def _build_player_goal_stats(cache: dict, current_ids: set = None) -> dict:
         """Build per-player goal stats from cache.
-        Excludes OWN_GOAL type."""
+        Excludes OWN_GOAL type.
+
+        current_ids: id delle partite della stagione in corso. Gol, rigori,
+        presenze e astinenza sono SOLO di quest'anno; la stagione scorsa entra
+        nella media gol/partita a metà peso. None = tutta la cache."""
+        PREV_W = 0.5
         players: dict[int, dict] = {}
+
+        def is_cur(mid):
+            return current_ids is None or str(mid) in current_ids
 
         for mid, detail in cache.items():
             matchday = detail.get("matchday", 0)
+            current = is_cur(mid)
             home_id = detail.get("home_id")
             away_id = detail.get("away_id")
 
@@ -416,10 +442,17 @@ class ScorerAnalyzer:
                         "team_id": goal.get("team_id"),
                         "goals": 0,
                         "penalty_goals": 0,
+                        "goals_prev": 0,
+                        "penalty_goals_prev": 0,
                         "matches_with_goals": set(),
                         "last_goal_md": 0,
                     }
 
+                if not current:
+                    players[sid]["goals_prev"] += 1
+                    if goal.get("type") == "PENALTY":
+                        players[sid]["penalty_goals_prev"] += 1
+                    continue
                 players[sid]["goals"] += 1
                 # Track penalty goals for penalty taker identification
                 if goal.get("type") == "PENALTY":
@@ -430,14 +463,26 @@ class ScorerAnalyzer:
 
         # Count total matches per team
         team_matches: dict[int, int] = {}
-        for detail in cache.values():
+        for mid, detail in cache.items():
+            if not is_cur(mid):
+                continue
             for tid in (detail.get("home_id"), detail.get("away_id")):
                 if tid is not None:
                     team_matches[tid] = team_matches.get(tid, 0) + 1
 
-        # Current matchday
-        matchdays = [d.get("matchday", 0) for d in cache.values() if d.get("matchday")]
+        # Current matchday (della stagione in corso)
+        matchdays = [d.get("matchday", 0) for mid, d in cache.items() if d.get("matchday") and is_cur(mid)]
         current_md = max(matchdays) if matchdays else 0
+
+        # Presenze dalla cache (formazioni + cambi), divise per stagione
+        apps_cur: dict = {}
+        apps_prev: dict = {}
+        for mid, detail in cache.items():
+            target = apps_cur if is_cur(mid) else apps_prev
+            seen = set(detail.get("lineup_ids") or [])
+            seen.update(s.get("player_in_id") for s in detail.get("substitutions", []) if s.get("player_in_id"))
+            for pid in seen:
+                target[pid] = target.get(pid, 0) + 1
 
         # Connect to DB to get real appearances + advanced stats (using NAME as bridge)
         # Also load current team_id from player_info to handle mid-season transfers
@@ -539,10 +584,21 @@ class ScorerAnalyzer:
                     sm_key = None
 
             total_team_matches = team_matches.get(data["goals_team_id"], 1)
-            est_matches = sm["appearances"] if sm else None
+            # Gol e presenze dallo stesso insieme di partite (la cache), divisi per
+            # stagione. Le presenze del DB possono essere di un'altra stagione.
+            a_cur = apps_cur.get(data["player_id"], 0)
+            a_prev = apps_prev.get(data["player_id"], 0)
+            if a_cur or a_prev:
+                data["matches"] = a_cur
+                data["matches_prev"] = a_prev
+                data["matches_total"] = a_cur + a_prev
+                data["matches_eff"] = a_cur + PREV_W * a_prev
+                data["goals_per_match"] = ((data["goals"] + PREV_W * data["goals_prev"]) / data["matches_eff"]
+                                           if data["matches_eff"] > 0 else 0)
+            est_matches = None if (a_cur or a_prev) else (sm["appearances"] if sm else None)
 
             # Fallback: count real appearances from FD cache for players without SM stats
-            if not est_matches:
+            if not (a_cur or a_prev) and not est_matches:
                 fd_apps = 0
                 for detail in cache.values():
                     if detail.get("home_id") != tid and detail.get("away_id") != tid:
@@ -555,8 +611,12 @@ class ScorerAnalyzer:
                         fd_apps += 1
                 est_matches = fd_apps if fd_apps > 0 else total_team_matches
 
-            data["matches"] = est_matches
-            data["goals_per_match"] = data["goals"] / est_matches if est_matches > 0 else 0
+            if not (a_cur or a_prev):
+                data["matches"] = est_matches
+                data["matches_prev"] = 0
+                data["matches_total"] = est_matches
+                data["matches_eff"] = est_matches
+                data["goals_per_match"] = data["goals"] / est_matches if est_matches > 0 else 0
             data["drought"] = current_md - data["last_goal_md"] if data["last_goal_md"] else current_md
             del data["matches_with_goals"]
 

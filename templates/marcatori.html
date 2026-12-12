@@ -257,7 +257,8 @@ function _formatDate(isoStr) {
                             advPills += '<span class="scorer-adv-pill pill-fouls" title="Falli subiti/partita (potenziale rigore)">⚡ ' + p.fouls_drawn_per_game + '/g</span>';
                         }
 
-                        var statsHtml = p.goals + '⚽ in ' + p.matches + 'pg (' + p.goals_per_match + '/g)';
+                        var prevGTxt = p.matches_prev ? ' · scorsa ' + (p.goals_prev || 0) + '⚽ in ' + p.matches_prev + 'pg' : '';
+                        var statsHtml = '<span title="Stagione in corso">' + p.goals + '⚽ in ' + p.matches + 'pg</span>' + prevGTxt + ' (' + p.goals_per_match + '/g)';
                         if (advPills) {
                             statsHtml += '<br><span class="scorer-adv-line">' + advPills + '</span>';
                         }
@@ -276,9 +277,10 @@ function _formatDate(isoStr) {
                             absentClass: p.absent ? (absentBadge.indexOf('injured') >= 0 ? 'absent-injured' : absentBadge.indexOf('suspended') >= 0 ? 'absent-suspended' : 'absent-other') : '',
                             lineup_status: p.lineup_status || null,
                             statsRows: [
-                                {label: 'Gol stagionali', value: p.goals + '⚽'},
+                                {label: 'Gol stagione in corso', value: p.goals + '⚽'},
+                                {label: 'Stagione scorsa', value: (p.goals_prev || 0) + '⚽ in ' + (p.matches_prev || 0) + ' partite'},
                                 {label: 'Presenze', value: p.matches + ' partite'},
-                                {label: 'Media gol', value: p.goals_per_match + ' /partita'}
+                                {label: 'Media gol (scorsa a metà peso)', value: p.goals_per_match + ' /partita'}
                             ],
                             advPills: []
                         };

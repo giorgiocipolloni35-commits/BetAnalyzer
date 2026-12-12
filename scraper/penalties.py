@@ -357,7 +357,17 @@ class PenaltyAnalyzer:
                     cache = self._fetch_match_details(league_code, finished)
         
         if not cache: return []
-        
+
+        # Stagione in corso: la cache tiene anche la stagione scorsa. Squadre,
+        # astinenza, trend e rigoristi contano solo quest'anno; arbitri e
+        # precedenti (H2H) usano tutto lo storico, che per loro è il dato giusto.
+        current_ids = self.current_season_ids(league_code, data if not skip_fetch else None)
+        season_cache = {k: v for k, v in cache.items() if current_ids is None or str(k) in current_ids}
+        prev_cache = {k: v for k, v in cache.items() if k not in season_cache}
+        if not season_cache:
+            logger.warning(f"{league_code}: nessuna partita di quest'anno in cache, uso tutta la cache")
+            season_cache, prev_cache = cache, {}
+
         standings = self._get_standings(league_code)
         team_stats = {}
         for s in standings:
@@ -371,7 +381,7 @@ class PenaltyAnalyzer:
                 "goals_against": s.get("goals_against", 0)
             }
             
-        for mid, detail in cache.items():
+        for mid, detail in season_cache.items():
             h_id, a_id = detail.get("home_id"), detail.get("away_id")
             if h_id in team_stats: team_stats[h_id]["matches"] += 1
             if a_id in team_stats: team_stats[a_id]["matches"] += 1
@@ -523,19 +533,19 @@ class PenaltyAnalyzer:
         h2h_penalty_map = self._build_h2h_penalty_map(cache)
 
         # ── Pre-compute team recent penalty trend (M7) ──
-        team_recent_trend = self._build_recent_penalty_trend(cache, window=5)
+        team_recent_trend = self._build_recent_penalty_trend(season_cache, window=5)
 
         # ── Load VAR stats (M5) ──
         var_stats_data = self._load_var_stats()
 
-        latest_md = max((d.get("matchday") or 0 for d in cache.values()), default=0)
+        latest_md = max((d.get("matchday") or 0 for d in season_cache.values()), default=0)
 
         for tid, stats in team_stats.items():
             if stats["played"] < 5: continue
 
             # ── F1. Astinenza (max 15) — B5 fix: plateau con rendimenti decrescenti ──
             last_p_md = 0
-            for mid, detail in sorted(cache.items(), key=lambda x: (x[1].get("matchday") or 0), reverse=True):
+            for mid, detail in sorted(season_cache.items(), key=lambda x: (x[1].get("matchday") or 0), reverse=True):
                 if any(g.get("team_id") == tid and g.get("type") == "PENALTY" for g in detail.get("goals", [])):
                     last_p_md = detail.get("matchday", 0)
                     break
@@ -776,16 +786,22 @@ class PenaltyAnalyzer:
                         f_trend = -5  # cold streak
 
             # ── Penalty takers (B2 note: only scored penalties from FD goals[]) ──
-            takers = {}
-            for mid, detail in cache.items():
-                for g in detail.get("goals", []):
-                    if g.get("team_id") == tid and g.get("type") == "PENALTY":
-                        pid = g.get("scorer_id")
-                        if pid:
-                            if pid not in takers:
-                                takers[pid] = {"player": g.get("scorer", "Unknown"), "taken": 0, "scored": 0}
-                            takers[pid]["taken"] += 1
-                            takers[pid]["scored"] += 1
+            # Rigoristi della stagione in corso; se quest'anno la squadra non ha
+            # ancora segnato rigori, quelli della stagione scorsa (segnalati)
+            def _takers_from(source, prev_season):
+                found = {}
+                for mid, detail in source.items():
+                    for g in detail.get("goals", []):
+                        if g.get("team_id") == tid and g.get("type") == "PENALTY":
+                            pid = g.get("scorer_id")
+                            if pid:
+                                if pid not in found:
+                                    found[pid] = {"player": g.get("scorer", "Unknown"), "taken": 0, "scored": 0,
+                                                  "prev_season": prev_season}
+                                found[pid]["taken"] += 1
+                                found[pid]["scored"] += 1
+                return found
+            takers = _takers_from(season_cache, False) or _takers_from(prev_cache, True)
 
             # ── Total score ──
             prob = (f_ast + f_att + f_dif + f_ref + f_casa + f_sto
