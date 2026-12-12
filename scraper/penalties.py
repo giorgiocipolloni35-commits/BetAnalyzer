@@ -1,3 +1,4 @@
+import math
 
 import os
 import requests
@@ -551,6 +552,46 @@ class PenaltyAnalyzer:
 
         latest_md = max((d.get("matchday") or 0 for d in season_cache.values()), default=0)
 
+        # ── Modello v3: tassi di rigori (Poisson) ──
+        # La probabilità viene da quanti rigori la squadra ottiene a partita, quanti
+        # ne concede l'avversario e quanti ne fischia l'arbitro, ognuno avvicinato
+        # alla media della lega quando i dati sono pochi. I punteggi dei fattori
+        # restano solo come informazione. L'astinenza non conta: i rigori non
+        # "spettano" a chi non ne ha da tempo.
+        PREV_W = 0.5      # stagione scorsa a metà peso
+        K_TEAM = 10       # partite "virtuali" di media lega per squadra
+        K_REF = 15        # idem per l'arbitro
+
+        def _team_counts(source):
+            out = {}
+            for d in source.values():
+                h, a = d.get("home_id"), d.get("away_id")
+                for t in (h, a):
+                    if t is not None:
+                        out.setdefault(t, {"m": 0, "for": 0, "against": 0})["m"] += 1
+                for g in penalties_awarded(d):
+                    gt = g.get("team_id")
+                    opp = a if gt == h else h if gt == a else None
+                    if gt in out: out[gt]["for"] += 1
+                    if opp in out: out[opp]["against"] += 1
+            return out
+
+        cnt_cur = _team_counts(season_cache)
+        cnt_prev = _team_counts(prev_cache)
+        _pens = sum(c["for"] for c in cnt_cur.values())
+        _tm = sum(c["m"] for c in cnt_cur.values())
+        if _tm < 60:  # inizio stagione: aiuta con la stagione scorsa
+            _pens += PREV_W * sum(c["for"] for c in cnt_prev.values())
+            _tm += PREV_W * sum(c["m"] for c in cnt_prev.values())
+        league_rate = (_pens / _tm) if _tm > 0 else 0.12  # rigori per squadra a partita
+
+        def _team_rate(team_id, key):
+            c = cnt_cur.get(team_id, {"m": 0, "for": 0, "against": 0})
+            pv = cnt_prev.get(team_id, {"m": 0, "for": 0, "against": 0})
+            num = c[key] + PREV_W * pv[key] + league_rate * K_TEAM
+            den = c["m"] + PREV_W * pv["m"] + K_TEAM
+            return num / den
+
         for tid, stats in team_stats.items():
             if stats["played"] < 5: continue
 
@@ -815,9 +856,20 @@ class PenaltyAnalyzer:
                 return found
             takers = _takers_from(season_cache, False) or _takers_from(prev_cache, True)
 
-            # ── Total score ──
-            prob = (f_ast + f_att + f_dif + f_ref + f_casa + f_sto
-                    + f_area + f_var + f_imp + f_h2h + f_trend)
+            # ── Probabilità (modello v3) ──
+            rate_for = _team_rate(tid, "for")
+            opp_against = _team_rate(opp_id, "against") if opp_id else league_rate
+            opp_mult = opp_against / league_rate if league_rate > 0 else 1.0
+            ref_mult = 1.0
+            if has_referee and ref_name in ref_stats_map:
+                rs_ = ref_stats_map[ref_name]
+                per_match = 2 * league_rate  # rigori a partita (due squadre)
+                ref_rate = (rs_["penalties"] + per_match * K_REF) / (rs_["matches"] + K_REF)
+                ref_mult = ref_rate / per_match if per_match > 0 else 1.0
+            home_mult = 1.05 if nm and nm.get("is_home") else 0.95
+            expected = rate_for * opp_mult * ref_mult * home_mult
+            prob = round((1.0 - math.exp(-expected)) * 100)
+            f_ast = 0  # non usata (vedi sopra); i giorni di astinenza restano in "abstinence"
 
             results.append({
                 "team_id": tid,
@@ -852,6 +904,11 @@ class PenaltyAnalyzer:
                 },
                 "max_weights": max_weights,
                 "probability_score": max(0, min(95, prob)),
+                "expected_penalties": round(expected, 3),
+                "pen_rate_for": round(rate_for, 3),
+                "opp_rate_against": round(opp_against, 3),
+                "referee_mult": round(ref_mult, 2),
+                "league_rate": round(league_rate, 3),
                 "advanced_stats": team_adv,
                 "h2h_penalties": h2h_pens_total,
                 "h2h_matches": h2h_matches_total,

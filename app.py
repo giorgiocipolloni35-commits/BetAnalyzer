@@ -1715,7 +1715,7 @@ def api_multipla(league_key):
                 pa = PenaltyAnalyzer(FOOTBALL_DATA_KEY)
                 rigori_data = pa.analyze_league(league_key, skip_fetch=True)
                 for team in rigori_data[:10]:
-                    if team["probability_score"] >= 55:
+                    if team["probability_score"] >= 25:  # modello v3: probabilità reali (media ~11%)
                         nxt = team.get("next_match", "")
                         all_picks.append({
                             "source": "rigori",

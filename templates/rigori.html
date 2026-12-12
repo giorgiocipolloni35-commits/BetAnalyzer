@@ -34,7 +34,7 @@
     <div id="rigori-status" class="rigori-status" style="display:none"></div>
 
     <div id="rigori-legend" class="rigori-legend" style="display:none">
-        <span class="legend-item"><span class="legend-dot dot-drought"></span> AST = Astinenza (0-15)</span>
+        <span class="legend-item"><span class="legend-dot dot-drought"></span> ATT. = rigori attesi in partita (squadra × avversario × arbitro)</span>
         <span class="legend-item"><span class="legend-dot dot-attack"></span> ATT = Attacco (0-12)</span>
         <span class="legend-item"><span class="legend-dot dot-defense"></span> DIF = Difesa avv. falli+gol (0-15)</span>
         <span class="legend-item"><span class="legend-dot dot-referee"></span> ARB = Arbitro (0-12)</span>
@@ -128,7 +128,7 @@
 
                 teams.forEach(function(t, i) {
                     const prob = t.probability_score;
-                    const probClass = prob >= 55 ? 'prob-high' : prob >= 35 ? 'prob-mid' : 'prob-low';
+                    const probClass = prob >= 25 ? 'prob-high' : prob >= 15 ? 'prob-mid' : 'prob-low';
                     const abs = t.abstinence || 0;
                     const absClass = abs >= 10 ? 'abs-high' : abs >= 5 ? 'abs-mid' : 'abs-low';
 
@@ -136,9 +136,9 @@
                     const w = t.max_weights || {};
                     const hasRef = t.has_referee;
 
-                    const droughtHint = abs >= 10 ? 'Lunga astinenza — rigore molto atteso'
-                                      : abs >= 5  ? 'Media astinenza — potrebbe arrivare'
-                                      : 'Rigore recente — bassa astinenza';
+                    const droughtHint = abs >= 10 ? 'Giornate senza rigori (solo informativo: non aumenta la probabilità)'
+                                      : abs >= 5  ? 'Giornate senza rigori (solo informativo)'
+                                      : 'Rigore recente (solo informativo)';
                     const attackHint = f.attacco >= 10 ? 'Attacco forte — molte azioni in area'
                                      : f.attacco >= 6  ? 'Attacco nella media'
                                      : 'Attacco debole — poche azioni in area';
@@ -189,7 +189,7 @@
                     const trendSign = f.trend > 0 ? '+' : '';
                     const trendClass = f.trend > 0 ? 'fp-trend-hot' : f.trend < 0 ? 'fp-trend-cold' : 'fp-trend-neutral';
                     const factorsHtml = `
-                        <span class="factor-pill fp-drought" title="Astinenza ${f.astinenza}/15&#10;${droughtHint}"><b>AST</b>${f.astinenza}</span>
+                        <span class="factor-pill fp-drought" title="Rigori attesi: ${t.expected_penalties}&#10;Squadra: ${t.pen_rate_for}/partita (media lega ${t.league_rate})&#10;Avversario ne concede: ${t.opp_rate_against}/partita&#10;Arbitro: ×${t.referee_mult}"><b>ATT.</b>${t.expected_penalties}</span>
                         <span class="factor-pill fp-attack" title="Attacco ${f.attacco}/12&#10;${attackHint}"><b>ATT</b>${f.attacco}</span>
                         <span class="factor-pill fp-defense" title="Difesa avv. ${f.difesa_avv}/15&#10;${defHint}"><b>DIF</b>${f.difesa_avv}</span>
                         ${refPill}
