@@ -3,6 +3,7 @@ import math
 import os
 import requests
 import json
+import re
 import time
 import logging
 
@@ -28,6 +29,8 @@ BASE_URL = "https://api.football-data.org/v4"
 CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "penalties")
 
 _SEASON_IDS_MEMO = {}  # codice campionato -> (istante, id partite della stagione in corso)
+# Elenco partite completo per campionato, 1 minuto: più pagine chiedono la stessa lista di seguito
+_MATCH_LIST_MEMO = {}
 
 
 def season_ids(league_code):
@@ -68,6 +71,23 @@ class PenaltyAnalyzer:
         os.makedirs(CACHE_DIR, exist_ok=True)
 
     def _get(self, endpoint, params=None):
+        # Elenco partite di un campionato filtrato per stato: il filtro lato server di
+        # football-data può saltare partite (Championship 26/27: 116 finite invece di
+        # 240). Si chiede l'elenco intero e si filtra qui.
+        if params and params.get("status") and re.fullmatch(r"/competitions/[^/]+/matches", endpoint):
+            wanted = {x.strip() for x in params["status"].split(",")}
+            rest = {k: v for k, v in params.items() if k != "status"}
+            key = (endpoint, tuple(sorted(rest.items())))
+            hit = _MATCH_LIST_MEMO.get(key)
+            if hit and time.time() - hit[0] < 60:
+                data = hit[1]
+            else:
+                data = self._get(endpoint, rest or None)
+                if not data:
+                    return data
+                _MATCH_LIST_MEMO[key] = (time.time(), data)
+            return dict(data, matches=[m for m in data.get("matches", []) if m.get("status") in wanted])
+
         url = f"{BASE_URL}{endpoint}"
         for attempt in range(3):
             try:
@@ -1284,8 +1304,15 @@ class PenaltyAnalyzer:
         salvataggio) con l'id football-data, se ora il nome corrisponde in modo
         univoco nella rosa aggiornata. Altrimenti lo stesso giocatore resta
         diviso fra due id e i suoi gialli (e le diffide) si spezzano."""
-        from scraper.sofascore_details import match_in_squad
+        from scraper.sofascore_details import match_in_squad, _norm_person
         cache = self._load_cache(league_code)
+        # Stesso nome e stessa squadra già collegati in un'altra partita (di solito
+        # grazie alla data di nascita, che qui non c'è: "Sorriso", "Ygor Vinhas"...)
+        known = {}
+        for d in cache.values():
+            for k, v in (d.get("players") or {}).items():
+                if isinstance(v, dict) and v.get("name") and str(k).isdigit():
+                    known.setdefault((_norm_person(v["name"]), v.get("team_id")), set()).add(int(k))
         if current_ids is None:
             current_ids = self.current_season_ids(league_code)
         squads = {}
@@ -1296,6 +1323,7 @@ class PenaltyAnalyzer:
             return squads[tid]
 
         changed_entries = remapped = still = 0
+        still_players = set()
         for mid, d in cache.items():
             if d.get("source") != "sofascore" or (current_ids is not None and str(mid) not in current_ids):
                 continue
@@ -1320,11 +1348,15 @@ class PenaltyAnalyzer:
             present = {int(k) for k in (d.get("players") or {}) if str(k).lstrip("-").isdigit()}
             for pid, (name, tid) in neg.items():
                 found = match_in_squad(name, squad_of(tid)) if name else None
+                if not found and name:
+                    ids = known.get((_norm_person(name), tid), set())
+                    found = {"id": next(iter(ids))} if len(ids) == 1 else None
                 # mai due giocatori sullo stesso id, né un id già presente nella partita
                 if found and found.get("id") and found["id"] not in present \
                         and found["id"] not in mapping.values():
                     mapping[pid] = found["id"]
             still += len(neg) - len(mapping)
+            still_players.update(x for x in neg if x not in mapping)
             if not mapping:
                 continue
             m = lambda x: mapping.get(x, x)
@@ -1350,7 +1382,7 @@ class PenaltyAnalyzer:
             self._save_cache(league_code, cache)
         if remapped or still:
             logger.info(f"{league_code}: id giocatori ricollegati {remapped}, "
-                        f"ancora senza collegamento {still} (in {changed_entries} partite aggiornate)")
+                        f"ancora senza collegamento {len(still_players)} giocatori, {still} presenze (in {changed_entries} partite aggiornate)")
         return remapped
 
     def current_season_ids(self, league_code, finished_data=None):
