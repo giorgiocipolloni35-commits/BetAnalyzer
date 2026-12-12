@@ -67,7 +67,9 @@ class CorrectScoreAnalyzer:
             return {"matches": [], "error": "Nessuna cache disponibile."}
 
         # Build league-wide and per-team stats
-        league_stats, team_stats = self._compute_stats(cache)
+        # La cache tiene due stagioni: medie sulla stagione in corso, la scorsa a metà peso
+        current_ids = self.pa.current_season_ids(code)
+        league_stats, team_stats = self._compute_stats(cache, current_ids)
         if league_stats["matches"] < 20:
             return {"matches": [], "error": "Dati insufficienti per il modello."}
 
@@ -182,7 +184,7 @@ class CorrectScoreAnalyzer:
             # When a team has a strong home record (win_rate >= 45%),
             # we shift probability from draw/away toward home_win.
             # ════════════════════════════════════════════════
-            h_home_matches = max(h_stats.get("home_matches", 1), 1)
+            h_home_matches = max(h_stats.get("home_matches_cur", 0), 1)
             h_home_wins = sum(1 for r in h_stats.get("home_results", []) if r[1] > r[2])
             h_home_wr = h_home_wins / h_home_matches
 
@@ -195,7 +197,7 @@ class CorrectScoreAnalyzer:
                 home_boost = 1.0   # decent at home
 
             # Away team weakness amplifier: if away team loses a lot away
-            a_away_matches = max(a_stats.get("away_matches", 1), 1)
+            a_away_matches = max(a_stats.get("away_matches_cur", 0), 1)
             a_away_losses = sum(1 for r in a_stats.get("away_results", []) if r[1] < r[2])
             a_away_loss_rate = a_away_losses / a_away_matches
 
@@ -366,99 +368,95 @@ class CorrectScoreAnalyzer:
 
     # ─────────────────── stats ───────────────────
 
-    def _compute_stats(self, cache: dict):
-        """Calcola statistiche campionato e per squadra, con split recente."""
-        league = {"matches": 0, "home_goals": 0, "away_goals": 0}
+    PREV_W = 0.5        # peso della stagione scorsa nelle medie
+    K_SHRINK = 6        # partite "virtuali" di media lega (campioni piccoli)
+    RECENT_N = 6
+    RECENT_MIN = 3      # sotto questo numero di partite di quest'anno, niente forma
+
+    def _compute_stats(self, cache: dict, current_ids: set = None):
+        """Statistiche di lega e per squadra.
+
+        Le medie (home_matches, home_scored, ...) sono pesate: stagione in corso
+        piena, stagione scorsa a metà peso. Forma recente, risultati partita per
+        partita e ultimi risultati mostrati: SOLO stagione in corso (prima erano
+        ordinati per giornata su due stagioni e prendevano la fine della scorsa).
+        current_ids None = tutta la cache trattata come stagione in corso."""
+        if current_ids is None:
+            logger.warning("Gol attesi: stagione in corso non disponibile, uso tutta la cache")
+
+        def is_cur(mid):
+            return current_ids is None or str(mid) in current_ids
+
+        league_cur = {"matches": 0, "home_goals": 0, "away_goals": 0}
+        league_prev = {"matches": 0, "home_goals": 0, "away_goals": 0}
         teams = {}
 
         for mid, detail in cache.items():
-            score = detail.get("score", {})
-            ft = score.get("fullTime", {})
-
-            ft_home = ft.get("home")
-            ft_away = ft.get("away")
+            ft = (detail.get("score") or {}).get("fullTime") or {}
+            ft_home, ft_away = ft.get("home"), ft.get("away")
             if ft_home is None or ft_away is None:
                 continue
-
-            h_id = detail.get("home_id")
-            a_id = detail.get("away_id")
+            h_id, a_id = detail.get("home_id"), detail.get("away_id")
             if not h_id or not a_id:
                 continue
 
-            league["matches"] += 1
-            league["home_goals"] += ft_home
-            league["away_goals"] += ft_away
+            cur = is_cur(mid)
+            w = 1.0 if cur else self.PREV_W
+            lg = league_cur if cur else league_prev
+            lg["matches"] += 1
+            lg["home_goals"] += ft_home
+            lg["away_goals"] += ft_away
+            matchday = detail.get("matchday") or 0
 
-            matchday = detail.get("matchday", 0)
-
-            # Init team entry
             for tid in (h_id, a_id):
                 if tid not in teams:
                     teams[tid] = {
-                        "home_matches": 0, "away_matches": 0,
-                        "home_scored": 0, "home_conceded": 0,
-                        "away_scored": 0, "away_conceded": 0,
-                        # Raw per-match data for form calculation
-                        "home_results": [],   # [(md, scored, conceded), ...]
+                        "home_matches": 0.0, "away_matches": 0.0,
+                        "home_scored": 0.0, "home_conceded": 0.0,
+                        "away_scored": 0.0, "away_conceded": 0.0,
+                        "home_matches_cur": 0, "away_matches_cur": 0,
+                        "home_results": [],   # [(md, scored, conceded)] solo stagione in corso
                         "away_results": [],
-                        "recent_scores": [],  # [(md, "2-1", is_home), ...]
+                        "recent_scores": [],
                     }
+            t_h, t_a = teams[h_id], teams[a_id]
+            t_h["home_matches"] += w
+            t_h["home_scored"] += w * ft_home
+            t_h["home_conceded"] += w * ft_away
+            t_a["away_matches"] += w
+            t_a["away_scored"] += w * ft_away
+            t_a["away_conceded"] += w * ft_home
+            if cur:
+                t_h["home_matches_cur"] += 1
+                t_a["away_matches_cur"] += 1
+                t_h["home_results"].append((matchday, ft_home, ft_away))
+                t_a["away_results"].append((matchday, ft_away, ft_home))
+                t_h["recent_scores"].append((matchday, f"{ft_home}-{ft_away}", True))
+                t_a["recent_scores"].append((matchday, f"{ft_home}-{ft_away}", False))
 
-            t_h = teams[h_id]
-            t_a = teams[a_id]
-
-            # Home team
-            t_h["home_matches"] += 1
-            t_h["home_scored"] += ft_home
-            t_h["home_conceded"] += ft_away
-            t_h["home_results"].append((matchday, ft_home, ft_away))
-            t_h["recent_scores"].append((matchday, f"{ft_home}-{ft_away}", True))
-
-            # Away team
-            t_a["away_matches"] += 1
-            t_a["away_scored"] += ft_away
-            t_a["away_conceded"] += ft_home
-            t_a["away_results"].append((matchday, ft_away, ft_home))
-            t_a["recent_scores"].append((matchday, f"{ft_home}-{ft_away}", False))
-
-        # Sort results and compute recent form (last 6 home / last 6 away)
-        RECENT_N = 6
         for tid, t in teams.items():
-            t["home_results"].sort(key=lambda x: x[0])
-            t["away_results"].sort(key=lambda x: x[0])
-            t["recent_scores"].sort(key=lambda x: x[0])
+            for key in ("home_results", "away_results", "recent_scores"):
+                t[key].sort(key=lambda x: x[0])
+            for side in ("home", "away"):
+                recent = t[f"{side}_results"][-self.RECENT_N:]
+                if len(recent) >= self.RECENT_MIN:
+                    t[f"recent_{side}_scored"] = sum(r[1] for r in recent) / len(recent)
+                    t[f"recent_{side}_conceded"] = sum(r[2] for r in recent) / len(recent)
+                # altrimenti niente forma: _expected_goals usa solo la media
+            t["recent_scores"] = [{"score": x[1], "is_home": x[2]} for x in t["recent_scores"][-6:]]
 
-            # Recent home form
-            recent_home = t["home_results"][-RECENT_N:]
-            if recent_home:
-                t["recent_home_scored"] = sum(r[1] for r in recent_home) / len(recent_home)
-                t["recent_home_conceded"] = sum(r[2] for r in recent_home) / len(recent_home)
-            else:
-                t["recent_home_scored"] = t["home_scored"] / max(t["home_matches"], 1)
-                t["recent_home_conceded"] = t["home_conceded"] / max(t["home_matches"], 1)
-
-            # Recent away form
-            recent_away = t["away_results"][-RECENT_N:]
-            if recent_away:
-                t["recent_away_scored"] = sum(r[1] for r in recent_away) / len(recent_away)
-                t["recent_away_conceded"] = sum(r[2] for r in recent_away) / len(recent_away)
-            else:
-                t["recent_away_scored"] = t["away_scored"] / max(t["away_matches"], 1)
-                t["recent_away_conceded"] = t["away_conceded"] / max(t["away_matches"], 1)
-
-            # Keep last 6 results for display
-            last6 = t["recent_scores"][-6:]
-            t["recent_scores"] = [
-                {"score": s[1], "is_home": s[2]} for s in last6
-            ]
-
-        # League averages
+        # Medie di lega: stagione in corso; a inizio stagione aiutata dalla scorsa
+        league = dict(league_cur)
+        if league_cur["matches"] < 60 and league_prev["matches"]:
+            for k in ("matches", "home_goals", "away_goals"):
+                league[k] = league_cur[k] + self.PREV_W * league_prev[k]
         if league["matches"] > 0:
             league["avg_home"] = league["home_goals"] / league["matches"]
             league["avg_away"] = league["away_goals"] / league["matches"]
         else:
             league["avg_home"] = 1.4
             league["avg_away"] = 1.1
+        league["matches"] = league_cur["matches"] + league_prev["matches"]
 
         return league, teams
 
@@ -486,20 +484,30 @@ class CorrectScoreAnalyzer:
         avg_h = league["avg_home"]
         avg_a = league["avg_away"]
 
-        hm = max(h_stats["home_matches"], 1)
-        am = max(a_stats["away_matches"], 1)
+        hm = h_stats["home_matches"]
+        am = a_stats["away_matches"]
+        K = self.K_SHRINK
 
-        # ── Medie stagionali per giocatore ──
-        season_att_home = h_stats["home_scored"] / hm
-        season_def_home = h_stats["home_conceded"] / hm
-        season_att_away = a_stats["away_scored"] / am
-        season_def_away = a_stats["away_conceded"] / am
+        # ── Medie stagionali, avvicinate alla media della lega con K partite
+        # "virtuali": con poche partite pesa la lega, con molte la squadra ──
+        season_att_home = (h_stats["home_scored"] + K * avg_h) / (hm + K)
+        season_def_home = (h_stats["home_conceded"] + K * avg_a) / (hm + K)
+        season_att_away = (a_stats["away_scored"] + K * avg_a) / (am + K)
+        season_def_away = (a_stats["away_conceded"] + K * avg_h) / (am + K)
 
         # ── Medie forma recente (ultime 6, calcolate in _compute_stats) ──
-        form_att_home = h_stats.get("recent_home_scored", season_att_home)
-        form_def_home = h_stats.get("recent_home_conceded", season_def_home)
-        form_att_away = a_stats.get("recent_away_scored", season_att_away)
-        form_def_away = a_stats.get("recent_away_conceded", season_def_away)
+        # Anche la forma (6 partite) è un campione piccolo: avvicinata alla media
+        # stagionale della squadra con K partite virtuali
+        def _form(stats, key, n_key, season_val):
+            if key not in stats:
+                return season_val
+            n = min(len(stats.get(n_key, [])), self.RECENT_N)
+            return (stats[key] * n + season_val * K) / (n + K)
+
+        form_att_home = _form(h_stats, "recent_home_scored", "home_results", season_att_home)
+        form_def_home = _form(h_stats, "recent_home_conceded", "home_results", season_def_home)
+        form_att_away = _form(a_stats, "recent_away_scored", "away_results", season_att_away)
+        form_def_away = _form(a_stats, "recent_away_conceded", "away_results", season_def_away)
 
         # ── Blend ──
         blend_att_home = SEASON_W * season_att_home + FORM_W * form_att_home
@@ -515,8 +523,12 @@ class CorrectScoreAnalyzer:
         def_home = blend_def_home / max(avg_a, 0.5)
         def_away = blend_def_away / max(avg_h, 0.5)
 
-        lam_home = att_home * def_away * avg_h
-        lam_away = att_away * def_home * avg_a
+        # Il modello moltiplicativo esagera gli accoppiamenti estremi (miglior
+        # attacco contro peggior difesa → oltre 4 gol attesi): i rapporti di
+        # forza sono attenuati con un esponente < 1
+        DAMP = 0.8
+        lam_home = (att_home ** DAMP) * (def_away ** DAMP) * avg_h
+        lam_away = (att_away ** DAMP) * (def_home ** DAMP) * avg_a
 
         # Clamp to reasonable range
         lam_home = max(0.3, min(lam_home, 4.5))
