@@ -97,10 +97,20 @@ def run_nightly():
         for league_key in LEAGUE_CODES:
             if league_key == "world_cup":
                 continue
+            code = LEAGUE_CODES[league_key]
+            try:
+                # Rose aggiornate prima dei dettagli: servono a collegare i giocatori
+                pa.refresh_rosters(code)
+            except Exception as e:
+                logger.error(f"  {league_key} rose: {e}")
             try:
                 pa.analyze_league(league_key)
             except Exception as e:
                 logger.error(f"  {league_key}: {e}")
+            try:
+                pa.remap_fallback_ids(code)
+            except Exception as e:
+                logger.error(f"  {league_key} id giocatori: {e}")
             try:
                 # Rigori sbagliati/parati per le partite salvate prima che venissero registrati
                 pa.upgrade_missed_penalties(LEAGUE_CODES[league_key])

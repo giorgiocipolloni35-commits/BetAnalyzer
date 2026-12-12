@@ -1239,6 +1239,98 @@ class PenaltyAnalyzer:
                         f"({len(todo) - changed} al prossimo giro)")
         return changed
 
+    def refresh_rosters(self, league_code):
+        """Riscarica le rose football-data più vecchie di 7 giorni per le squadre
+        del campionato (il nightly_sync lo fa solo per i 5 principali). Servono a
+        collegare i giocatori Sofascore agli id football-data."""
+        refreshed = 0
+        for s in self._get_standings(league_code) or []:
+            tid = s.get("team_id")
+            path = os.path.join(CACHE_DIR, f"team_{tid}.json")
+            if not tid or (os.path.exists(path) and time.time() - os.path.getmtime(path) < 86400 * 7):
+                continue
+            time.sleep(6.5)  # piano gratuito: 10 richieste al minuto
+            if self._get_team_info(tid):
+                refreshed += 1
+        if refreshed:
+            logger.info(f"{league_code}: {refreshed} rose aggiornate")
+        return refreshed
+
+    def remap_fallback_ids(self, league_code, current_ids=None):
+        """Partite Sofascore della stagione in corso: sostituisce gli id di riserva
+        (negativi, giocatore non trovato nella rosa football-data al momento del
+        salvataggio) con l'id football-data, se ora il nome corrisponde in modo
+        univoco nella rosa aggiornata. Altrimenti lo stesso giocatore resta
+        diviso fra due id e i suoi gialli (e le diffide) si spezzano."""
+        from scraper.sofascore_details import match_in_squad
+        cache = self._load_cache(league_code)
+        if current_ids is None:
+            current_ids = self.current_season_ids(league_code)
+        squads = {}
+
+        def squad_of(tid):
+            if tid not in squads:
+                squads[tid] = ((self._get_team_info(tid) or {}).get("squad") or []) if tid else []
+            return squads[tid]
+
+        changed_entries = remapped = still = 0
+        for mid, d in cache.items():
+            if d.get("source") != "sofascore" or (current_ids is not None and str(mid) not in current_ids):
+                continue
+            # id negativi con nome e squadra
+            neg = {}
+            for k, v in (d.get("players") or {}).items():
+                try:
+                    pid = int(k)
+                except (TypeError, ValueError):
+                    continue
+                if pid < 0 and isinstance(v, dict):
+                    neg[pid] = (v.get("name"), v.get("team_id"))
+            for c in d.get("cards", []):
+                if (c.get("player_id") or 0) < 0:
+                    neg.setdefault(c["player_id"], (c.get("player"), c.get("team_id")))
+            for g in d.get("goals", []) + d.get("penalties", []):
+                if (g.get("scorer_id") or 0) < 0:
+                    neg.setdefault(g["scorer_id"], (g.get("scorer"), g.get("team_id")))
+            if not neg:
+                continue
+            mapping = {}
+            present = {int(k) for k in (d.get("players") or {}) if str(k).lstrip("-").isdigit()}
+            for pid, (name, tid) in neg.items():
+                found = match_in_squad(name, squad_of(tid)) if name else None
+                # mai due giocatori sullo stesso id, né un id già presente nella partita
+                if found and found.get("id") and found["id"] not in present \
+                        and found["id"] not in mapping.values():
+                    mapping[pid] = found["id"]
+            still += len(neg) - len(mapping)
+            if not mapping:
+                continue
+            m = lambda x: mapping.get(x, x)
+            for c in d.get("cards", []):
+                c["player_id"] = m(c.get("player_id"))
+            for g in d.get("goals", []) + d.get("penalties", []):
+                g["scorer_id"] = m(g.get("scorer_id"))
+                if "assist_id" in g:
+                    g["assist_id"] = m(g.get("assist_id"))
+            for sb in d.get("substitutions", []):
+                sb["player_in_id"] = m(sb.get("player_in_id"))
+                sb["player_out_id"] = m(sb.get("player_out_id"))
+            for key in ("lineup_ids", "player_ids"):
+                if isinstance(d.get(key), list):
+                    d[key] = [m(x) for x in d[key]]
+            for key in ("players", "player_positions"):
+                if isinstance(d.get(key), dict):
+                    d[key] = {str(m(int(k)) if str(k).lstrip("-").isdigit() else k): v
+                              for k, v in d[key].items()}
+            remapped += len(mapping)
+            changed_entries += 1
+        if changed_entries:
+            self._save_cache(league_code, cache)
+        if remapped or still:
+            logger.info(f"{league_code}: id giocatori ricollegati {remapped}, "
+                        f"ancora senza collegamento {still} (in {changed_entries} partite aggiornate)")
+        return remapped
+
     def current_season_ids(self, league_code, finished_data=None):
         """Id (stringhe, come le chiavi della cache) delle partite giocate nella
         stagione in corso. La cache tiene anche la stagione scorsa: chi conta

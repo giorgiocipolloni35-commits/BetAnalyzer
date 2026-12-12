@@ -103,6 +103,26 @@ def _norm_person(name):
     return " ".join(_strip_accents(name).lower().replace("-", " ").replace(".", " ").split())
 
 
+ROSTER_MAX_AGE = 86400 * 7  # stessa validità di PenaltyAnalyzer._get_team_info
+
+
+def match_in_squad(name, squad, dob=None):
+    """Giocatore della rosa football-data che corrisponde a nome (e data di
+    nascita, se c'è): data di nascita univoca, poi nome identico, poi cognome
+    univoco. None se non c'è una corrispondenza sicura."""
+    name = _norm_person(name)
+    surname = name.split()[-1] if name else ""
+    by_dob = [p for p in squad if dob and p.get("dateOfBirth") == dob]
+    if len(by_dob) == 1:
+        return by_dob[0]
+    pool = by_dob or squad
+    found = next((p for p in pool if _norm_person(p.get("name")) == name), None)
+    if not found and surname:
+        same_surname = [p for p in pool if _norm_person(p.get("name")).split()[-1:] == [surname]]
+        found = same_surname[0] if len(same_surname) == 1 else None
+    return found
+
+
 def _norm_team(name):
     tokens = _strip_accents(name).lower().replace("-", " ").replace(".", " ").split()
     kept = [t for t in tokens if t not in _NAME_NOISE]
@@ -200,36 +220,29 @@ class SofascoreDetails:
         if fd_team_id in self._rosters:
             return self._rosters[fd_team_id]
         squad = []
-        try:
-            with open(os.path.join(CACHE_DIR, f"team_{fd_team_id}.json")) as f:
-                squad = json.load(f).get("squad", [])
-        except Exception:
-            pass
-        if not squad and self._roster_loader and fd_team_id:
+        path = os.path.join(CACHE_DIR, f"team_{fd_team_id}.json")
+        fresh = os.path.exists(path) and time.time() - os.path.getmtime(path) < ROSTER_MAX_AGE
+        if not fresh and self._roster_loader and fd_team_id:
+            # Rosa vecchia o mancante: il loader (_get_team_info) la riscarica.
+            # Con rose vecchie i nuovi arrivati restavano senza id football-data.
             try:
                 squad = (self._roster_loader(fd_team_id) or {}).get("squad", [])
             except Exception as e:
                 logger.warning(f"Rosa {fd_team_id} non disponibile: {e}")
+        if not squad:
+            try:
+                with open(path) as f:
+                    squad = json.load(f).get("squad", [])
+            except Exception:
+                pass
         self._rosters[fd_team_id] = squad
         return squad
 
     def _fd_id(self, ss_player, fd_team_id):
-        name = _norm_person(ss_player.get("name"))
         dob = None
         if ss_player.get("dateOfBirthTimestamp") is not None:
             dob = datetime.fromtimestamp(ss_player["dateOfBirthTimestamp"], timezone.utc).strftime("%Y-%m-%d")
-        surname = name.split()[-1] if name else ""
-
-        squad = self._roster(fd_team_id)
-        by_dob = [p for p in squad if dob and p.get("dateOfBirth") == dob]
-        if len(by_dob) == 1:
-            found = by_dob[0]
-        else:
-            pool = by_dob or squad
-            found = next((p for p in pool if _norm_person(p.get("name")) == name), None)
-            if not found and surname:
-                same_surname = [p for p in pool if _norm_person(p.get("name")).split()[-1:] == [surname]]
-                found = same_surname[0] if len(same_surname) == 1 else None
+        found = match_in_squad(ss_player.get("name"), self._roster(fd_team_id), dob)
         if found and found.get("id"):
             self.mapped += 1
             return found["id"]
