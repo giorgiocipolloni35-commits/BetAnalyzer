@@ -1,3 +1,4 @@
+import math
 """
 Yellow card probability analyzer.
 
@@ -94,6 +95,12 @@ class CardAnalyzer:
 
         # Build player stats
         player_stats = self._build_player_stats(cache, current_ids)
+
+        # Media gialli per giocatore a partita nella lega: è il punto verso cui
+        # si "tirano" le medie dei giocatori con poche partite
+        _y = sum(p.get("yellows_per_match", 0) * p.get("matches_eff", 0) for p in player_stats.values())
+        _n = sum(p.get("matches_eff", 0) for p in player_stats.values())
+        league_player_ypm = (_y / _n) if _n > 50 else 0.18
 
         # Build player positions map
         player_positions_map = self.pa._build_player_positions(cache)
@@ -272,6 +279,10 @@ class CardAnalyzer:
                 # con 3 presenze quest'anno e 30 l'anno scorso va comunque valutato
                 if p.get("matches_total", p["matches"]) < 5:
                     continue
+                # Nessuna presenza quest'anno dopo le prime giornate: infortunato,
+                # fuori rosa o ceduto. I numeri della stagione scorsa non bastano.
+                if current_ids is not None and current_matchday >= 4 and p["matches"] == 0:
+                    continue
 
                 pid_team = p["team_id"]
                 is_home_team = pid_team == home_id
@@ -285,12 +296,18 @@ class CardAnalyzer:
                 #          match importance, fatigue, card-minute timing
                 #
                 # BASE: Historical yellows/match (anchors the probability)
-                hist_ypm = p.get("yellows_per_match", 0)
+                # Media del giocatore avvicinata alla media della lega quanto più il
+                # campione è piccolo (K partite "virtuali" di media lega): 5 gialli
+                # in 12 partite non vogliono dire 0,42 a partita per sempre
+                K_SHRINK = 8
+                n_eff = p.get("matches_eff") or 0
+                raw_ypm = p.get("yellows_per_match", 0)
+                hist_ypm = (raw_ypm * n_eff + league_player_ypm * K_SHRINK) / (n_eff + K_SHRINK)
 
                 # For players with 0 yellows but behavioural data (B1 fix),
                 # use a behaviour-derived base instead of 0
                 fpg = p.get("fouls_per_game") or 0
-                if hist_ypm == 0 and fpg > 0:
+                if n_eff == 0 and fpg > 0:
                     # Estimate: ~1 yellow per 6-8 fouls committed historically
                     hist_ypm = min(fpg / 7.0, 0.15)
 
@@ -445,8 +462,12 @@ class CardAnalyzer:
                 if fpg >= 1.0 and adjusted_prob < 0.10:
                     adjusted_prob = max(adjusted_prob, 0.08 + (fpg - 1.0) * 0.06)
 
-                # Cap: realistic maximum ~55%
-                adjusted_prob = min(0.55, adjusted_prob)
+                # Fin qui adjusted_prob è il numero ATTESO di gialli; la probabilità
+                # di prenderne almeno uno è 1 - e^(-atteso) (Poisson). Prima veniva
+                # usato direttamente come probabilità, con un tetto al 55% che
+                # schiacciava in cima i giocatori più a rischio.
+                expected_yellows = adjusted_prob
+                adjusted_prob = 1.0 - math.exp(-expected_yellows)
 
                 if adjusted_prob < 0.05:
                     continue
@@ -790,6 +811,7 @@ class CardAnalyzer:
                 data["matches_prev"] = apps_prev
                 data["matches_total"] = apps_cur + apps_prev
                 denom = apps_cur + w * apps_prev
+                data["matches_eff"] = denom
                 data["yellows_per_match"] = ((data["yellows"] + w * data["yellows_prev"]) / denom) if denom > 0 else 0
             est_matches = None if apps_set else (sm["appearances"] if sm else None)
 
@@ -813,6 +835,7 @@ class CardAnalyzer:
                 data["matches"] = est_matches
                 data["matches_prev"] = 0
                 data["matches_total"] = est_matches
+                data["matches_eff"] = est_matches
                 data["yellows_per_match"] = data["yellows"] / est_matches if est_matches > 0 else 0
             est_matches = data["matches"]
 
