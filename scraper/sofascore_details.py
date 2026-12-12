@@ -315,7 +315,8 @@ class SofascoreDetails:
         return {
             "goals": goals,
             "cards": cards,
-            "penalties": [g for g in goals if g["type"] == "PENALTY"],
+            "penalties": penalties_from_incidents(incidents, home_id, away_id, pid, goals),
+            "ss_version": 2,
             "substitutions": subs,
             "player_positions": positions,
             "players": players,
@@ -324,6 +325,27 @@ class SofascoreDetails:
             "source": "sofascore",
             "sofascore_event_id": event["id"],
         }
+
+
+def penalties_from_incidents(incidents, home_id, away_id, pid_fn, goals) -> list:
+    """Rigori assegnati: quelli segnati (dai gol) più quelli sbagliati o parati
+    (incidentType "inGamePenalty"), con scored True/False."""
+    pens = [dict(g, scored=True) for g in goals if g.get("type") == "PENALTY"]
+    for inc in incidents or []:
+        if inc.get("incidentType") != "inGamePenalty" or inc.get("incidentClass") == "scored":
+            continue
+        is_home = bool(inc.get("isHome"))
+        player = inc.get("player") or {}
+        pens.append({
+            "team_id": home_id if is_home else away_id,
+            "scorer": player.get("name", "?"),
+            "scorer_id": pid_fn(player, is_home) if player else None,
+            "minute": inc.get("time"),
+            "type": "PENALTY",
+            "scored": False,
+            "outcome": inc.get("reason") or inc.get("incidentClass"),
+        })
+    return pens
 
 
 # ─────────────────────────────────────────────

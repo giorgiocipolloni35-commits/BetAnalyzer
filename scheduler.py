@@ -101,6 +101,11 @@ def run_nightly():
                 pa.analyze_league(league_key)
             except Exception as e:
                 logger.error(f"  {league_key}: {e}")
+            try:
+                # Rigori sbagliati/parati per le partite salvate prima che venissero registrati
+                pa.upgrade_missed_penalties(LEAGUE_CODES[league_key])
+            except Exception as e:
+                logger.error(f"  {league_key} rigori sbagliati: {e}")
         logger.info("  ✅ Dettagli partite OK")
     except Exception as e:
         logger.error(f"Dettagli partite error: {e}")

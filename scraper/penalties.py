@@ -26,6 +26,17 @@ LEAGUE_CODES = {
 BASE_URL = "https://api.football-data.org/v4"
 CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "penalties")
 
+def penalties_awarded(detail: dict) -> list:
+    """Rigori ASSEGNATI in una partita, segnati e sbagliati/parati.
+    Ogni voce: team_id, scorer, scorer_id, minute, scored (bool).
+    Le partite salvate da Sofascore dalla versione 2 hanno anche i rigori
+    sbagliati in detail["penalties"]; per le altre (football-data, o Sofascore
+    vecchie) si possono ricostruire solo quelli segnati, dai gol."""
+    if detail.get("ss_version", 1) >= 2:
+        return detail.get("penalties") or []
+    return [dict(g, scored=True) for g in detail.get("goals", []) if g.get("type") == "PENALTY"]
+
+
 class PenaltyAnalyzer:
     def __init__(self, api_key: str):
         self.api_key = api_key
@@ -386,8 +397,8 @@ class PenaltyAnalyzer:
             if h_id in team_stats: team_stats[h_id]["matches"] += 1
             if a_id in team_stats: team_stats[a_id]["matches"] += 1
             
-            for g in detail.get("goals", []):
-                if g.get("type") == "PENALTY":
+            for g in penalties_awarded(detail):
+                if True:
                     tid = g.get("team_id")
                     if tid == h_id and h_id in team_stats: team_stats[h_id]["penalties_for"] += 1
                     if tid == a_id and a_id in team_stats: team_stats[a_id]["penalties_for"] += 1
@@ -461,7 +472,7 @@ class PenaltyAnalyzer:
             if ref not in ref_stats_map:
                 ref_stats_map[ref] = {"matches": 0, "penalties": 0, "yellows": 0, "reds": 0, "fouls": 0, "leagues": set()}
             ref_stats_map[ref]["matches"] += 1
-            ref_stats_map[ref]["penalties"] += sum(1 for g in detail.get("goals", []) if g.get("type") == "PENALTY")
+            ref_stats_map[ref]["penalties"] += len(penalties_awarded(detail))
             ref_stats_map[ref]["yellows"] += sum(1 for c in detail.get("cards", []) if c.get("card") == "YELLOW")
             ref_stats_map[ref]["reds"] += sum(1 for c in detail.get("cards", []) if c.get("card") != "YELLOW")
             ref_stats_map[ref]["leagues"].add(league_code)
@@ -492,7 +503,7 @@ class PenaltyAnalyzer:
                     if not ref2 or ref2 not in refs_needing_more:
                         continue
                     ref_stats_map[ref2]["matches"] += 1
-                    ref_stats_map[ref2]["penalties"] += sum(1 for g in detail2.get("goals", []) if g.get("type") == "PENALTY")
+                    ref_stats_map[ref2]["penalties"] += len(penalties_awarded(detail2))
                     ref_stats_map[ref2]["yellows"] += sum(1 for c in detail2.get("cards", []) if c.get("card") == "YELLOW")
                     ref_stats_map[ref2]["reds"] += sum(1 for c in detail2.get("cards", []) if c.get("card") != "YELLOW")
                     ref_stats_map[ref2]["leagues"].add(other_code)
@@ -546,7 +557,7 @@ class PenaltyAnalyzer:
             # ── F1. Astinenza (max 15) — B5 fix: plateau con rendimenti decrescenti ──
             last_p_md = 0
             for mid, detail in sorted(season_cache.items(), key=lambda x: (x[1].get("matchday") or 0), reverse=True):
-                if any(g.get("team_id") == tid and g.get("type") == "PENALTY" for g in detail.get("goals", [])):
+                if any(g.get("team_id") == tid for g in penalties_awarded(detail)):
                     last_p_md = detail.get("matchday", 0)
                     break
 
@@ -791,15 +802,16 @@ class PenaltyAnalyzer:
             def _takers_from(source, prev_season):
                 found = {}
                 for mid, detail in source.items():
-                    for g in detail.get("goals", []):
-                        if g.get("team_id") == tid and g.get("type") == "PENALTY":
-                            pid = g.get("scorer_id")
+                    for g in penalties_awarded(detail):
+                        if g.get("team_id") == tid:
+                            pid = g.get("scorer_id") or g.get("scorer")
                             if pid:
                                 if pid not in found:
                                     found[pid] = {"player": g.get("scorer", "Unknown"), "taken": 0, "scored": 0,
                                                   "prev_season": prev_season}
                                 found[pid]["taken"] += 1
-                                found[pid]["scored"] += 1
+                                if g.get("scored", True):
+                                    found[pid]["scored"] += 1
                 return found
             takers = _takers_from(season_cache, False) or _takers_from(prev_cache, True)
 
@@ -941,9 +953,7 @@ class PenaltyAnalyzer:
             if pair not in h2h:
                 h2h[pair] = {"matches": 0, "penalties": 0}
             h2h[pair]["matches"] += 1
-            h2h[pair]["penalties"] += sum(
-                1 for g in d.get("goals", []) if g.get("type") == "PENALTY"
-            )
+            h2h[pair]["penalties"] += len(penalties_awarded(d))
         return h2h
 
     @staticmethod
@@ -966,8 +976,8 @@ class PenaltyAnalyzer:
                 if tid not in team_trend:
                     team_trend[tid] = {"matches": 0, "penalties": 0}
                 team_trend[tid]["matches"] += 1
-            for g in d.get("goals", []):
-                if g.get("type") == "PENALTY":
+            for g in penalties_awarded(d):
+                if True:
                     gtid = g.get("team_id")
                     if gtid and gtid in team_trend:
                         team_trend[gtid]["penalties"] += 1
@@ -1061,7 +1071,7 @@ class PenaltyAnalyzer:
                 ref_stats_map[name]["matches"] += 1
                 ref_stats_map[name]["yellows"] += sum(1 for c in detail.get("cards", []) if c.get("card") == "YELLOW")
                 ref_stats_map[name]["reds"] += sum(1 for c in detail.get("cards", []) if c.get("card") != "YELLOW")
-                ref_stats_map[name]["penalties"] += sum(1 for g in detail.get("goals", []) if g.get("type") == "PENALTY")
+                ref_stats_map[name]["penalties"] += len(penalties_awarded(detail))
 
         # Rigoristi e Diffidati
         current_ids = self.current_season_ids(league_code)
@@ -1105,6 +1115,44 @@ class PenaltyAnalyzer:
                     "away_position": standings_map.get(a_id, {}).get("position", 0)
                 }
         return results
+
+    def upgrade_missed_penalties(self, league_code, limit=800):
+        """Aggiunge i rigori sbagliati/parati alle partite salvate da Sofascore
+        prima che venissero registrati (ss_version < 2). Una chiamata per
+        partita (solo gli eventi), poi la partita non viene più toccata."""
+        cache = self._load_cache(league_code)
+        todo = [mid for mid, d in cache.items()
+                if d.get("source") == "sofascore" and d.get("ss_version", 1) < 2 and d.get("sofascore_event_id")]
+        if not todo:
+            return 0
+        from scraper.sofascore_details import _ss_get, SofascoreUnavailable, penalties_from_incidents
+        changed = 0
+        for mid in todo[:limit]:
+            d = cache[mid]
+            try:
+                data = _ss_get(f"/event/{d['sofascore_event_id']}/incidents")
+            except SofascoreUnavailable:
+                logger.warning(f"{league_code}: Sofascore non risponde, rigori sbagliati al prossimo giro")
+                break
+            names = {}
+            for k, v in (d.get("players") or {}).items():
+                if isinstance(v, dict) and v.get("name"):
+                    try:
+                        names[v["name"].lower()] = int(k)
+                    except (TypeError, ValueError):
+                        pass
+            d["penalties"] = penalties_from_incidents(
+                (data or {}).get("incidents", []), d.get("home_id"), d.get("away_id"),
+                lambda player, is_home: names.get((player.get("name") or "").lower()),
+                d.get("goals", []))
+            d["ss_version"] = 2
+            changed += 1
+            time.sleep(0.3)
+        if changed:
+            self._save_cache(league_code, cache)
+            logger.info(f"{league_code}: rigori sbagliati aggiunti a {changed} partite "
+                        f"({len(todo) - changed} al prossimo giro)")
+        return changed
 
     def current_season_ids(self, league_code, finished_data=None):
         """Id (stringhe, come le chiavi della cache) delle partite giocate nella

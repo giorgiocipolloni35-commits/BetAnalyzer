@@ -6,7 +6,7 @@ Crosses player scoring rate with opponent defense weakness to find value picks.
 """
 
 import logging
-from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES
+from scraper.penalties import PenaltyAnalyzer, penalties_awarded, LEAGUE_CODES
 from scraper.cards import _load_tm_positions, _normalize_name
 
 logger = logging.getLogger(__name__)
@@ -142,7 +142,7 @@ class ScorerAnalyzer:
             if ref not in ref_stats_map:
                 ref_stats_map[ref] = {"matches": 0, "penalties": 0, "yellows": 0, "reds": 0}
             ref_stats_map[ref]["matches"] += 1
-            ref_stats_map[ref]["penalties"] += sum(1 for g in detail.get("goals", []) if g.get("type") == "PENALTY")
+            ref_stats_map[ref]["penalties"] += len(penalties_awarded(detail))
             ref_stats_map[ref]["yellows"] += sum(1 for c in detail.get("cards", []) if c.get("card") == "YELLOW")
             ref_stats_map[ref]["reds"] += sum(1 for c in detail.get("cards", []) if c.get("card") != "YELLOW")
 
