@@ -1048,8 +1048,10 @@ class PenaltyAnalyzer:
                 ref_stats_map[name]["penalties"] += sum(1 for g in detail.get("goals", []) if g.get("type") == "PENALTY")
 
         # Rigoristi e Diffidati
-        current_matchday = max((m.get("matchday") or 0 for m in cache.values()), default=30)
-        diffidati_map = self._build_diffida_status(cache, league_code, current_matchday)
+        current_ids = self.current_season_ids(league_code)
+        current_matchday = max((m.get("matchday") or 0 for mid, m in cache.items()
+                                if current_ids is None or str(mid) in current_ids), default=30)
+        diffidati_map = self._build_diffida_status(cache, league_code, current_matchday, current_ids)
         
         results = {}
         # Cerchiamo i match imminenti per associare l'arbitro
@@ -1088,12 +1090,30 @@ class PenaltyAnalyzer:
                 }
         return results
 
-    def _build_diffida_status(self, cache, league_code, current_matchday):
-        """Builds a map of player_id -> (num_yellows, in_diffida)."""
+    def current_season_ids(self, league_code, finished_data=None):
+        """Id (stringhe, come le chiavi della cache) delle partite giocate nella
+        stagione in corso. La cache tiene anche la stagione scorsa: chi conta
+        gialli "stagionali" o diffide deve guardare solo queste.
+        None se football-data non risponde (allora si usa tutta la cache)."""
+        data = finished_data
+        if data is None:
+            data = self._get(f"/competitions/{league_code}/matches", params={"status": "FINISHED"})
+        ids = {str(m["id"]) for m in (data or {}).get("matches", []) if m.get("id")}
+        if not ids:
+            logger.warning(f"{league_code}: partite della stagione in corso non disponibili, "
+                           f"uso tutta la cache (gialli stagionali possono includere la stagione scorsa)")
+            return None
+        return ids
+
+    def _build_diffida_status(self, cache, league_code, current_matchday, current_ids=None):
+        """Builds a map of player_id -> (num_yellows, in_diffida).
+        current_ids: solo le partite della stagione in corso (le diffide ripartono ogni anno)."""
         player_yellows = {}
         # Rules for top leagues: 5 yellows = 1 match suspension, then 10, 15...
         # Diffida is when player has 4, 9, 14... yellows.
         for mid, detail in cache.items():
+            if current_ids is not None and str(mid) not in current_ids:
+                continue
             for card in detail.get("cards", []):
                 if card.get("card") == "YELLOW":
                     pid = card.get("player_id")

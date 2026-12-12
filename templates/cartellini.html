@@ -227,7 +227,8 @@ function _formatDate(isoStr) {
                             advPills += '<span class="scorer-adv-pill pill-dribbles" title="Dribbling tentati/partita (rischio fallo)">💨 ' + p.dribbles_att_per_game + '/g</span>';
                         }
 
-                        var statsHtml = p.yellows_season + '🟨 in ' + p.matches + 'pg (' + p.yellows_per_match + '/g)';
+                        var prevTxt = p.matches_prev ? ' · scorsa ' + (p.yellows_prev || 0) + '🟨 in ' + p.matches_prev + 'pg' : '';
+                        var statsHtml = '<span title="Stagione in corso">' + p.yellows_season + '🟨 in ' + p.matches + 'pg</span>' + prevTxt + ' (' + p.yellows_per_match + '/g)';
                         if (advPills) {
                             statsHtml += '<br><span class="scorer-adv-line">' + advPills + '</span>';
                         }
@@ -246,9 +247,10 @@ function _formatDate(isoStr) {
                             absentClass: p.absent ? (absentBadge.indexOf('injured') >= 0 ? 'absent-injured' : absentBadge.indexOf('suspended') >= 0 ? 'absent-suspended' : 'absent-other') : '',
                             lineup_status: p.lineup_status || null,
                             statsRows: [
-                                {label: 'Gialli stagionali', value: p.yellows_season + ' 🟨'},
-                                {label: 'Presenze', value: p.matches + ' partite'},
-                                {label: 'Media gialli', value: p.yellows_per_match + ' /partita'}
+                                {label: 'Gialli stagione in corso', value: p.yellows_season + ' 🟨'},
+                                {label: 'Presenze stagione in corso', value: p.matches + ' partite'},
+                                {label: 'Stagione scorsa', value: (p.yellows_prev || 0) + ' 🟨 in ' + (p.matches_prev || 0) + ' partite'},
+                                {label: 'Media gialli (scorsa a metà peso)', value: p.yellows_per_match + ' /partita'}
                             ],
                             advPills: []
                         };

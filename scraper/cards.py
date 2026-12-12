@@ -87,8 +87,13 @@ class CardAnalyzer:
         if sample_cards and "player" not in sample_cards[0]:
             return {"matches": [], "error": "Cache non aggiornata. Rilancia l'analisi Rigori per aggiornare i dati cartellini."}
 
+        # Partite della stagione in corso: la cache tiene anche la stagione scorsa
+        finished_data = self.pa._get(f"/competitions/{code}/matches",
+                                      params={"status": "FINISHED"})
+        current_ids = self.pa.current_season_ids(code, finished_data)
+
         # Build player stats
-        player_stats = self._build_player_stats(cache)
+        player_stats = self._build_player_stats(cache, current_ids)
 
         # Build player positions map
         player_positions_map = self.pa._build_player_positions(cache)
@@ -135,8 +140,6 @@ class CardAnalyzer:
         num_teams = len(standings) or 1
 
         # Current matchday for diffida
-        finished_data = self.pa._get(f"/competitions/{code}/matches",
-                                      params={"status": "FINISHED"})
         current_matchday = 0
         if finished_data:
             mdays = [m.get("matchday", 0) for m in finished_data.get("matches", []) if m.get("matchday")]
@@ -146,7 +149,7 @@ class CardAnalyzer:
         total_matchdays = num_teams * 2 - 2 if num_teams > 1 else 38  # e.g. 38 for 20 teams
 
         # Build diffida status
-        diffida_data = self.pa._build_diffida_status(cache, code, current_matchday)
+        diffida_data = self.pa._build_diffida_status(cache, code, current_matchday, current_ids)
 
         # League average cards per match
         total_cards = sum(1 for d in cache.values() for c in d.get("cards", []) if c.get("card") == "YELLOW")
@@ -265,7 +268,9 @@ class CardAnalyzer:
 
             picks = []
             for p in home_players + away_players:
-                if p["matches"] < 5:
+                # Campione minimo su due stagioni: a inizio stagione un titolare
+                # con 3 presenze quest'anno e 30 l'anno scorso va comunque valutato
+                if p.get("matches_total", p["matches"]) < 5:
                     continue
 
                 pid_team = p["team_id"]
@@ -462,6 +467,8 @@ class CardAnalyzer:
                     "matches": p["matches"],
                     "yellows": p["yellows"],
                     "yellows_per_match": round(p.get("yellows_per_match", 0), 2),
+                    "yellows_prev": p.get("yellows_prev", 0),
+                    "matches_prev": p.get("matches_prev", 0),
                     "probability": score,
                     "adjusted_prob": round(adjusted_prob, 2),
                     "diffidato": is_diffidato,
@@ -514,19 +521,29 @@ class CardAnalyzer:
 
         return {"matches": match_results}
 
+    # Peso della stagione scorsa nella media gialli/partita: conta, ma meno
+    PREV_SEASON_WEIGHT = 0.5
+
     @staticmethod
-    def _build_player_stats(cache: dict) -> dict:
+    def _build_player_stats(cache: dict, current_ids: set = None) -> dict:
         """Build per-player yellow card stats from cache.
 
         B1 FIX: Also registers players from lineups/subs who have 0 yellows,
         so they can still appear in predictions via behavioural multipliers.
+
+        current_ids: id delle partite della stagione in corso. "yellows",
+        "matches", rossi, forma recente e diffide sono SOLO di questa stagione;
+        la stagione scorsa entra solo nella media gialli/partita, a peso ridotto.
+        None = tutta la cache trattata come stagione in corso.
         """
         players: dict[int, dict] = {}
 
-        # Sort matches by matchday for recency weighting
-        sorted_mids = sorted(cache.keys(),
-                             key=lambda k: cache[k].get("matchday") or 0)
-        max_matchday = max((cache[k].get("matchday") or 0) for k in cache) if cache else 0
+        def is_cur(mid):
+            return current_ids is None or str(mid) in current_ids
+
+        # Forma recente: ultime 8 giornate DELLA STAGIONE IN CORSO (le giornate
+        # della stagione scorsa hanno numeri più alti e falserebbero il conto)
+        max_matchday = max(((cache[k].get("matchday") or 0) for k in cache if is_cur(k)), default=0)
 
         # ── Pass 1: Register ALL players from lineups + subs (B1 fix) ──
         # Build a player_id → name mapping from all match data
@@ -578,6 +595,7 @@ class CardAnalyzer:
                         "reds": 0,
                         "card_minutes": [],
                         "recent_yellows": 0,
+                        "yellows_prev": 0,
                         "appearances_set": set(),
                     }
                 players[pid]["appearances_set"].add(mid)
@@ -596,6 +614,7 @@ class CardAnalyzer:
                         "reds": 0,
                         "card_minutes": [],
                         "recent_yellows": 0,
+                        "yellows_prev": 0,
                         "appearances_set": set(),
                     }
                 players[pid]["appearances_set"].add(mid)
@@ -619,6 +638,7 @@ class CardAnalyzer:
                         "reds": 0,
                         "card_minutes": [],
                         "recent_yellows": 0,
+                        "yellows_prev": 0,
                         "appearances_set": set(),
                     }
                     players[pid]["appearances_set"].add(mid)
@@ -630,15 +650,19 @@ class CardAnalyzer:
                 if players[pid]["player"] == "?" and card.get("player"):
                     players[pid]["player"] = card["player"]
 
+                current = is_cur(mid)
                 if card.get("card") == "YELLOW":
-                    players[pid]["yellows"] += 1
                     minute = card.get("minute")
                     if minute is not None:
                         players[pid]["card_minutes"].append(minute)
+                    if not current:
+                        players[pid]["yellows_prev"] += 1
+                        continue
+                    players[pid]["yellows"] += 1
                     # Recent form: last 8 matchdays
                     if max_matchday > 0 and matchday >= max_matchday - 7:
                         players[pid]["recent_yellows"] += 1
-                elif card.get("card") in ("RED", "YELLOW_RED", "SECOND_YELLOW"):
+                elif card.get("card") in ("RED", "YELLOW_RED", "SECOND_YELLOW") and current:
                     players[pid]["reds"] += 1
 
         # Count total matches per team to estimate player appearances
@@ -754,7 +778,20 @@ class CardAnalyzer:
                     sm_key = None
 
             total_team_matches = team_matches.get(tid, 1)
-            est_matches = sm["appearances"] if sm else None
+            # Presenze dalla cache (formazioni e cambi), divise per stagione: così
+            # gialli e presenze vengono dallo stesso insieme di partite. Le presenze
+            # del DB (Sofascore) possono essere di un'altra stagione.
+            apps_set = data.get("appearances_set", set())
+            apps_cur = sum(1 for mid in apps_set if is_cur(mid))
+            apps_prev = len(apps_set) - apps_cur
+            if apps_set:
+                w = CardAnalyzer.PREV_SEASON_WEIGHT
+                data["matches"] = apps_cur
+                data["matches_prev"] = apps_prev
+                data["matches_total"] = apps_cur + apps_prev
+                denom = apps_cur + w * apps_prev
+                data["yellows_per_match"] = ((data["yellows"] + w * data["yellows_prev"]) / denom) if denom > 0 else 0
+            est_matches = None if apps_set else (sm["appearances"] if sm else None)
 
             # Fallback: count real appearances from appearances_set or FD cache
             if not est_matches:
@@ -772,8 +809,12 @@ class CardAnalyzer:
                             fd_apps += 1
                 est_matches = fd_apps if fd_apps > 0 else total_team_matches
 
-            data["matches"] = est_matches
-            data["yellows_per_match"] = data["yellows"] / est_matches if est_matches > 0 else 0
+            if not apps_set:
+                data["matches"] = est_matches
+                data["matches_prev"] = 0
+                data["matches_total"] = est_matches
+                data["yellows_per_match"] = data["yellows"] / est_matches if est_matches > 0 else 0
+            est_matches = data["matches"]
 
             # ── NEW: Average card minute (#4) ──
             card_mins = data.get("card_minutes", [])
@@ -785,7 +826,7 @@ class CardAnalyzer:
             recent_y = data.get("recent_yellows", 0)
             # Estimate recent appearances (last 8 matchdays ≈ 8 games max)
             recent_apps = min(est_matches, 8)
-            if recent_apps > 0 and est_matches > 0:
+            if recent_apps >= 3 and est_matches > 0:
                 recent_rate = recent_y / recent_apps
                 overall_rate = data["yellows_per_match"]
                 if overall_rate > 0:
