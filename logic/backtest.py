@@ -70,6 +70,25 @@ def settle_pending(pa=None):
             finished[code] = data.get("matches", [])
         return finished[code]
 
+    prev_finished = {}  # code → partite finite della stagione precedente
+
+    def season_start(code):
+        """Inizio della stagione in corso (dalla prima partita della lista)."""
+        lst = finished_list(code)
+        sd = ((lst[0].get("season") or {}).get("startDate")) if lst else None
+        return _parse_dt(sd + "T00:00:00Z") if sd else None
+
+    def prev_finished_list(code):
+        """Stagione precedente: una richiesta per campionato, solo se serve."""
+        if code not in prev_finished:
+            start = season_start(code)
+            prev_finished[code] = []
+            if start:
+                data = pa._get(f"/competitions/{code}/matches",
+                               params={"status": "FINISHED", "season": start.year - 1}) or {}
+                prev_finished[code] = data.get("matches", [])
+        return prev_finished[code]
+
     def cache_for(code):
         if code not in caches:
             try:
@@ -91,7 +110,12 @@ def settle_pending(pa=None):
         for league_key, code in ordered:
             if code == "WC":
                 continue
-            for m in finished_list(code):
+            # Previsioni di prima dell'inizio stagione: lista della stagione precedente
+            # (prima restavano "in attesa" per sempre)
+            start = season_start(code)
+            candidates = (prev_finished_list(code) if (kickoff and start and kickoff < start)
+                          else finished_list(code))
+            for m in candidates:
                 mdt = _parse_dt(m.get("utcDate"))
                 if kickoff and mdt and abs((mdt - kickoff).total_seconds()) > 36 * 3600:
                     continue
