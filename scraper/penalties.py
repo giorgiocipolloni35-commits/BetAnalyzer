@@ -63,6 +63,34 @@ def penalties_awarded(detail: dict) -> list:
     return [dict(g, scored=True) for g in detail.get("goals", []) if g.get("type") == "PENALTY"]
 
 
+def latest_teams(cache: dict, current_ids: set = None) -> tuple[dict, set]:
+    """Squadra di ogni giocatore nella sua partita più recente: (id → squadra,
+    id di chi ha giocato o è stato convocato nella stagione in corso).
+    La cache parte dalla stagione scorsa: prendendo la prima squadra trovata, chi
+    ha cambiato squadra in estate resterebbe a quella vecchia."""
+    best, seen_cur = {}, set()
+    for mid, d in cache.items():
+        cur = current_ids is None or str(mid) in current_ids
+        rank = (1 if cur else 0, d.get("matchday") or 0)
+        teams = {}
+        for s in d.get("substitutions", []):
+            for k in ("player_in_id", "player_out_id"):
+                teams[s.get(k)] = s.get("team_id")
+        for c in d.get("cards", []):
+            teams[c.get("player_id")] = c.get("team_id")
+        for k, v in (d.get("players") or {}).items():
+            if isinstance(v, dict) and v.get("team_id") and str(k).lstrip("-").isdigit():
+                teams[int(k)] = v["team_id"]
+        for pid, tid in teams.items():
+            if pid is None or tid is None:
+                continue
+            if cur:
+                seen_cur.add(pid)
+            if pid not in best or rank >= best[pid][0]:
+                best[pid] = (rank, tid)
+    return {pid: t for pid, (_, t) in best.items()}, seen_cur
+
+
 class PenaltyAnalyzer:
     def __init__(self, api_key: str):
         self.api_key = api_key

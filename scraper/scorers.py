@@ -6,7 +6,7 @@ Crosses player scoring rate with opponent defense weakness to find value picks.
 """
 
 import logging
-from scraper.penalties import PenaltyAnalyzer, penalties_awarded, LEAGUE_CODES
+from scraper.penalties import PenaltyAnalyzer, penalties_awarded, latest_teams, LEAGUE_CODES
 from scraper.cards import _load_tm_positions, _normalize_name
 
 logger = logging.getLogger(__name__)
@@ -461,6 +461,8 @@ class ScorerAnalyzer:
                 if matchday > players[sid]["last_goal_md"]:
                     players[sid]["last_goal_md"] = matchday
 
+        team_now, seen_cur = latest_teams(cache, current_ids)
+
         # Count total matches per team
         team_matches: dict[int, int] = {}
         for mid, detail in cache.items():
@@ -563,15 +565,18 @@ class ScorerAnalyzer:
             # (e.g. Sofascore IDs >= 900_000 vs Football-Data IDs < 100_000).
             # In that case, the player is on the same team — just tracked with a different ID.
             data["goals_team_id"] = tid   # team where goals were scored
+            # Squadra attuale dall'ultima partita in cache: chi ha cambiato squadra in
+            # estate ha i primi gol della cache con quella vecchia
+            tid = data["team_id"] = team_now.get(sid, tid)
             if p_name_lower in current_team_by_name:
                 real_tid = current_team_by_name[p_name_lower]
-                if real_tid != tid and real_tid < 900_000:
+                if real_tid != tid and real_tid < 900_000 and sid not in seen_cur:
                     logger.info(f"Transfer detected: {data['player']} scored for {tid}, now at {real_tid}")
                     data["team_id"] = real_tid   # current team for squad listing
                     tid = real_tid
             elif sm_key and sm_key in current_team_by_name:
                 real_tid = current_team_by_name[sm_key]
-                if real_tid != tid and real_tid < 900_000:
+                if real_tid != tid and real_tid < 900_000 and sid not in seen_cur:
                     logger.info(f"Transfer detected: {data['player']} scored for {tid}, now at {real_tid}")
                     data["team_id"] = real_tid
                     tid = real_tid

@@ -12,7 +12,7 @@ import json
 import unicodedata
 import re
 
-from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES, CACHE_DIR
+from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES, CACHE_DIR, latest_teams
 from logic.match_importance import detect_derby
 
 logger = logging.getLogger(__name__)
@@ -640,6 +640,12 @@ class CardAnalyzer:
                     }
                 players[pid]["appearances_set"].add(mid)
 
+        # Squadra attuale = quella dell'ultima partita (non la prima trovata in cache,
+        # che per chi ha cambiato squadra in estate è quella della stagione scorsa)
+        team_now, seen_cur = latest_teams(cache, current_ids)
+        for pid, data in players.items():
+            data["team_id"] = team_now.get(pid, data["team_id"])
+
         # ── Pass 2: Count yellows, reds, card minutes, recent form ──
         for mid, detail in cache.items():
             matchday = detail.get("matchday") or 0
@@ -786,7 +792,9 @@ class CardAnalyzer:
                 real_tid = current_team_by_name[team_lookup]
                 # Skip reassignment when DB team_id is from a different ID system
                 # (e.g. Sofascore IDs >= 900_000 vs Football-Data IDs < 100_000)
-                if real_tid != tid and real_tid < 900_000:
+                # e le squadre del DB possono essere della stagione scorsa: se il giocatore
+                # compare nelle partite di quest'anno vale la squadra della cache.
+                if real_tid != tid and real_tid < 900_000 and pid not in seen_cur:
                     logger.info(f"Transfer fix: {data['player']} team {tid} → {real_tid}")
                     data["team_id"] = real_tid
                     tid = real_tid
