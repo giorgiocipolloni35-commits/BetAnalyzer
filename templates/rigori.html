@@ -47,6 +47,21 @@
         <span class="legend-item"><span class="legend-dot dot-trend"></span> 📈 = Trend recente (-5/+5)</span>
     </div>
 
+    <details class="rigori-info" style="margin:10px 0 14px;padding:10px 14px;border:1px solid rgba(148,163,184,.25);border-radius:10px;background:rgba(30,41,59,.5);font-size:.9rem;line-height:1.5">
+        <summary style="cursor:pointer;font-weight:600;color:#93c5fd">ℹ️ Come si calcola la probabilità, e perché chi ha appena avuto un rigore non scende in classifica</summary>
+        <div style="margin-top:10px">
+            <p><b>La formula.</b> Rigori attesi = quanti rigori ottiene la squadra a partita × quanti ne concede l'avversario (rispetto alla media della lega) × arbitro × casa/trasferta. Ogni numero usa la stagione in corso, la scorsa a metà peso, e viene avvicinato alla media della lega quando le partite sono poche. Probabilità = 1 − e<sup>−rigori attesi</sup>. In media una squadra ha un rigore in circa 1 partita su 10.</p>
+            <p><b>Perché l'astinenza non conta.</b> Ogni partita fa storia a sé: l'arbitro non "compensa" da una partita all'altra e nessuna squadra ha un numero fisso di rigori da consumare. Pensare "non ne ha da tanto, ora gli tocca" (o "l'ha appena avuto, ora non gli tocca") è l'errore del giocatore al casinò.</p>
+            <p><b>Cosa dicono i dati</b> (stagione 2025/26, 10 campionati, circa 6.000 coppie di partite consecutive della stessa squadra):</p>
+            <table style="border-collapse:collapse;margin:6px 0 10px">
+                <tr><th style="text-align:left;padding:3px 12px 3px 0"></th><th style="text-align:right;padding:3px 12px">Partite</th><th style="text-align:right;padding:3px 0">Rigore nella partita dopo</th></tr>
+                <tr><td style="padding:3px 12px 3px 0">Dopo una partita <b>con</b> rigore</td><td style="text-align:right;padding:3px 12px">642</td><td style="text-align:right"><b>13,1%</b></td></tr>
+                <tr><td style="padding:3px 12px 3px 0">Dopo una partita <b>senza</b> rigore</td><td style="text-align:right;padding:3px 12px">5.376</td><td style="text-align:right"><b>10,3%</b></td></tr>
+            </table>
+            <p>Chi ha appena avuto un rigore ne ottiene un altro leggermente <b>più</b> spesso, non meno: le squadre che prendono rigori sono quelle che attaccano ed entrano in area, e lo fanno ogni settimana. Allo stesso modo, una squadra a 0 rigori dopo molte giornate di solito è una che ne ottiene pochi, non una "in credito".</p>
+        </div>
+    </details>
+
     <div id="rigori-results" style="display:none">
         <!-- Desktop: table -->
         <div class="rigori-table-wrap rigori-desktop">
