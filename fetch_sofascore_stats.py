@@ -395,7 +395,11 @@ def fetch_league(league_key: str) -> int:
         season_id = _seasons[0]["id"]
         logger.info("%s: stagione %s (%s)", league_key, _seasons[0].get("year"), season_id)
     db_league_id = cfg["db_league_id"]
-    db_season_id = cfg["db_season_id"]
+    # Una stagione Sofascore = un season_id nel database (1.000.000 + id Sofascore).
+    # Prima era sempre quello della 25/26: le righe di stagioni diverse si
+    # sovrascrivevano o restavano mescolate. Gli id Sofascore crescono di anno in
+    # anno e sono sopra i vecchi 99.xxx, quindi "MAX(season_id)" = stagione più recente.
+    db_season_id = 1_000_000 + int(season_id)
     label = cfg["label"]
 
     logger.info("═" * 50)

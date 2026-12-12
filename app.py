@@ -952,6 +952,8 @@ def api_deep_analysis(match_id):
                                    COUNT(DISTINCT pi.player_id) as player_count
                             FROM player_info pi
                             JOIN player_stats_cache ps ON pi.player_id = ps.player_id
+                            -- una riga per giocatore: la stagione più recente
+                            WHERE ps.season_id = (SELECT MAX(s2.season_id) FROM player_stats_cache s2 WHERE s2.player_id = ps.player_id)
                             GROUP BY pi.team_name
                         """)
                         team_stats_db = {}
@@ -1324,6 +1326,7 @@ def api_team_stats_bulk():
             FROM player_stats_cache psc
             JOIN player_info pi ON psc.player_id = pi.player_id
             WHERE JSON_EXTRACT(psc.stats_json, '$.appearances') > 0
+              AND psc.season_id = (SELECT MAX(s2.season_id) FROM player_stats_cache s2 WHERE s2.player_id = psc.player_id)
             GROUP BY pi.team_name
         """)
         result = {}
@@ -3398,6 +3401,7 @@ def league_top_xi(league_id):
             FROM player_info pi
             JOIN player_stats_cache ps ON pi.player_id = ps.player_id
             WHERE pi.league_id = ? AND pi.position_id = ? AND ps.rating > 0
+              AND ps.season_id = (SELECT MAX(s2.season_id) FROM player_stats_cache s2 WHERE s2.player_id = ps.player_id)
             ORDER BY ps.rating DESC
             LIMIT ?
         ''', (db_league, pos_id, count))

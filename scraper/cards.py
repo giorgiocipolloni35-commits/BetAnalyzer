@@ -717,7 +717,8 @@ class CardAnalyzer:
                        JSON_EXTRACT(psc.stats_json, '$.minutes_played')
                 FROM player_stats_cache psc
                 JOIN player_info pi ON psc.player_id = pi.player_id
-                ORDER BY psc.season_id ASC
+                -- l'ultima riga letta vince: stagione più recente, poi aggiornamento più recente
+                ORDER BY psc.season_id ASC, psc.updated_at ASC
             """)
             for row in cursor.fetchall():
                 name, current_tid, pos_id, apps, fouls_c, tack, inter, fouls_d, drib_att, aerials, mins = row
