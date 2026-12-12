@@ -162,7 +162,7 @@ def run_weekly():
         ("fetch_tm_positions.py", "Detailed Positions (TM)", 600),
         ("fetch_squad_values.py", "Squad Values (TM)", 120),
         ("fetch_market_values.py", "Player Market Values (TM)", 600),
-        ("fetch_var_stats.py", "VAR Stats (Sportmonks)", 600),
+        # fetch_var_stats.py tolto: usa Sportmonks, non più disponibile (data/var_stats.json resta com'è)
         ("fetch_referee_stats.py", "Referee Stats (TM)", 600),
         ("fetch_brazil_stats.py", "Brazil Player Stats (TM)", 900),
     ]

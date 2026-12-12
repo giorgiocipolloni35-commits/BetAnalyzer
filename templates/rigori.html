@@ -41,7 +41,7 @@
         <span class="legend-item"><span class="legend-dot dot-home"></span> 🏠/✈️ = Casa/Trasf. (0-3)</span>
         <span class="legend-item"><span class="legend-dot dot-history"></span> STO = Storico (0-8)</span>
         <span class="legend-item"><span class="legend-dot dot-area"></span> ⚡ = Pressione area (0-10)</span>
-        <span class="legend-item"><span class="legend-dot dot-var"></span> 📺 = VAR arbitro (0-5)</span>
+        <span class="legend-item" title="La fonte (Sportmonks) non è più disponibile: dati della stagione 2025/26, non entrano nella probabilità"><span class="legend-dot dot-var"></span> 📺 = VAR arbitro (0-5, dati 2025/26 non aggiornati)</span>
         <span class="legend-item"><span class="legend-dot dot-importance"></span> 🏆 = Importanza (0-5)</span>
         <span class="legend-item"><span class="legend-dot dot-h2h"></span> 🔄 = H2H rigori (0-5)</span>
         <span class="legend-item"><span class="legend-dot dot-trend"></span> 📈 = Trend recente (-5/+5)</span>
@@ -211,7 +211,7 @@
                         <span class="factor-pill fp-home" title="${homeHint}"><b>${f.casa >= 2 ? '🏠' : '✈️'}</b>${f.casa}</span>
                         <span class="factor-pill fp-history" title="Storico ${f.storico}/8&#10;${histHint}"><b>STO</b>${f.storico}</span>
                         ${f.area_press > 0 ? `<span class="factor-pill fp-area" title="Pressione area (falli subiti + dribbling)"><b>⚡</b>${f.area_press}</span>` : ''}
-                        ${f.var > 0 ? `<span class="factor-pill fp-var" title="VAR tendency arbitro"><b>📺</b>${f.var}</span>` : ''}
+                        ${f.var > 0 ? `<span class="factor-pill fp-var" title="VAR tendency arbitro — dati 2025/26, non aggiornati (solo informativo)"><b>📺</b>${f.var}</span>` : ''}
                         ${f.importanza > 0 ? `<span class="factor-pill fp-importance" title="Importanza partita"><b>🏆</b>${f.importanza}</span>` : ''}
                         ${f.h2h > 0 ? `<span class="factor-pill fp-h2h" title="H2H: ${t.h2h_penalties || 0} rigori in ${t.h2h_matches || 0} scontri diretti"><b>🔄</b>${f.h2h}</span>` : ''}
                         ${f.trend !== 0 ? `<span class="factor-pill ${trendClass}" title="Trend ultime 5 giornate"><b>📈</b>${trendSign}${f.trend}</span>` : ''}`;
