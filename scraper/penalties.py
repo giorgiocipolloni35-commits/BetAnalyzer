@@ -27,6 +27,28 @@ LEAGUE_CODES = {
 BASE_URL = "https://api.football-data.org/v4"
 CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "penalties")
 
+_SEASON_IDS_MEMO = {}  # codice campionato -> (istante, id partite della stagione in corso)
+
+
+def season_ids(league_code):
+    """current_season_ids senza dover creare un PenaltyAnalyzer (per i moduli
+    con funzioni sciolte: arbitri, martingala, record)."""
+    return PenaltyAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY", "")).current_season_ids(league_code)
+
+
+def current_season_only(cache, league_code, current_ids=None):
+    """Solo le partite della stagione in corso. Se la stagione non si riesce a
+    ricavare o non ha ancora partite in cache, avvisa e restituisce tutta la cache."""
+    ids = current_ids if current_ids is not None else season_ids(league_code)
+    if ids is None:
+        return cache
+    sub = {k: v for k, v in cache.items() if str(k) in ids}
+    if not sub:
+        logger.warning(f"{league_code}: nessuna partita di quest'anno in cache, uso tutta la cache")
+        return cache
+    return sub
+
+
 def penalties_awarded(detail: dict) -> list:
     """Rigori ASSEGNATI in una partita, segnati e sbagliati/parati.
     Ogni voce: team_id, scorer, scorer_id, minute, scored (bool).
@@ -1338,8 +1360,14 @@ class PenaltyAnalyzer:
         None se football-data non risponde (allora si usa tutta la cache)."""
         data = finished_data
         if data is None:
+            # Memo di 10 minuti: la chiedono molte pagine e il piano gratuito ha 10 richieste/min
+            hit = _SEASON_IDS_MEMO.get(league_code)
+            if hit and time.time() - hit[0] < 600:
+                return hit[1]
             data = self._get(f"/competitions/{league_code}/matches", params={"status": "FINISHED"})
         ids = {str(m["id"]) for m in (data or {}).get("matches", []) if m.get("id")}
+        if ids:
+            _SEASON_IDS_MEMO[league_code] = (time.time(), ids)
         if not ids:
             logger.warning(f"{league_code}: partite della stagione in corso non disponibili, "
                            f"uso tutta la cache (gialli stagionali possono includere la stagione scorsa)")

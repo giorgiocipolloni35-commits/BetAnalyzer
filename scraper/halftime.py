@@ -84,7 +84,9 @@ class HalfTimeAnalyzer:
         if not code:
             return {"matches": [], "error": f"Lega '{league_key}' non supportata"}
 
-        cache = self.pa._load_cache(code)
+        from scraper.penalties import current_season_only
+        # Solo stagione in corso: prima totali e "ultime 5" mescolavano due stagioni
+        cache = current_season_only(self.pa._load_cache(code), code, self.pa.current_season_ids(code))
         if not cache:
             return {"matches": [], "error": "Nessuna cache disponibile. Lancia prima il precache."}
 

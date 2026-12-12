@@ -51,7 +51,9 @@ def get_league_records(league_key: str) -> dict:
     if not code:
         return {"success": False, "error": "Campionato sconosciuto"}
 
-    cache = _load_cache(code)
+    from scraper.penalties import current_season_only
+    # Record della stagione in corso (la cache tiene anche la scorsa)
+    cache = current_season_only(_load_cache(code), code)
     if not cache:
         return {"success": False, "error": "Cache non disponibile"}
 

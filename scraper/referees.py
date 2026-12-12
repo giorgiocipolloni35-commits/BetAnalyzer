@@ -7,6 +7,7 @@ No additional API calls needed — reads from existing match cache.
 """
 
 import logging
+from scraper.penalties import penalties_awarded
 import json
 import glob
 import os
@@ -43,6 +44,16 @@ def _load_cache(league_code: str) -> dict:
         return json.load(f)
 
 
+def _tag_current(cache: dict, league_code: str) -> dict:
+    """Segna con _cur le partite della stagione in corso. I tassi dell'arbitro
+    usano tutto lo storico; le "ultime partite" mostrate solo quest'anno."""
+    if not cache:
+        return cache
+    from scraper.penalties import season_ids
+    ids = season_ids(league_code)
+    return {k: dict(v, _cur=(ids is None or str(k) in ids)) for k, v in cache.items()}
+
+
 def _load_standings(league_code: str) -> dict:
     """Load team names from cache for ID->name mapping."""
     cache = _load_cache(league_code)
@@ -67,7 +78,7 @@ def analyze_referees(league_key: str) -> dict:
     if not code:
         return {"success": False, "error": f"Campionato sconosciuto: {league_key}"}
 
-    cache = _load_cache(code)
+    cache = _tag_current(_load_cache(code), code)
     if not cache:
         return {"success": False, "error": "Cache non disponibile. Lancia il precache."}
 
@@ -96,7 +107,7 @@ def _analyze_all_leagues() -> dict:
     all_cache = {}
     leagues_loaded = []
     for key, code in LEAGUE_CODES.items():
-        c = _load_cache(code)
+        c = _tag_current(_load_cache(code), code)
         if c:
             # Prefix match IDs with league code to avoid collisions
             for mid, detail in c.items():
@@ -247,11 +258,11 @@ def _build_referee_stats(cache: dict, league_code: str) -> list:
 
         # Goals & Penalties
         for g in d.get("goals", []):
-            minute = g.get("minute") or 0
-            rs["goals_by_minute"].append(minute)
-            if g.get("type") == "PENALTY":
-                rs["penalties_awarded"] += 1
-                rs["penalty_minutes"].append(minute)
+            rs["goals_by_minute"].append(g.get("minute") or 0)
+        # Rigori assegnati, anche sbagliati o parati
+        for g in penalties_awarded(d):
+            rs["penalties_awarded"] += 1
+            rs["penalty_minutes"].append(g.get("minute") or 0)
 
         # Score
         score = d.get("score") or {}
@@ -290,8 +301,9 @@ def _build_referee_stats(cache: dict, league_code: str) -> list:
             "ft_away": ft.get("away", 0),
             "yellows": sum(1 for c in d.get("cards", []) if c.get("card") == "YELLOW"),
             "reds": sum(1 for c in d.get("cards", []) if c.get("card") in ("RED", "YELLOW_RED")),
-            "penalties": sum(1 for g in d.get("goals", []) if g.get("type") == "PENALTY"),
+            "penalties": len(penalties_awarded(d)),
             "league": LEAGUE_NAMES.get(d.get("_league", league_code), ""),
+            "current": d.get("_cur", True),
         })
 
     # ── Enrich with Transfermarkt stats for refs with few FD matches ──
@@ -360,7 +372,10 @@ def _build_referee_stats(cache: dict, league_code: str) -> list:
             else: goal_zones["76-90"] += 1
 
         # Sort match details by matchday desc, keep last 5
-        match_history = sorted(rs["match_details"], key=lambda x: x.get("matchday") or 0, reverse=True)[:5]
+        # Ultime partite: solo stagione in corso (ordinare per giornata due
+        # stagioni insieme mostrava la fine della stagione scorsa)
+        match_history = sorted([m for m in rs["match_details"] if m.get("current", True)],
+                               key=lambda x: x.get("matchday") or 0, reverse=True)[:5]
 
         entry = {
             "name": name,

@@ -3,7 +3,7 @@ import json
 import logging
 import requests
 from datetime import datetime, timedelta
-from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES
+from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES, current_season_only
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,7 @@ class RosterManager:
             standings = self.pa._get_standings(league_code)
             if not standings: continue
             league_display_name = league_key.replace("_", " ").title()
-            cache = self.pa._load_cache(league_code)
+            cache = current_season_only(self.pa._load_cache(league_code), league_code)  # solo stagione in corso
             team_names = {s["team_id"]: s["name"] for s in standings}
             team_comebacks = {} # team_id -> {name, made, suffered, matches}
             for s in standings:
@@ -247,7 +247,7 @@ class RosterManager:
         }
 
     def get_team_betting_stats(self, team_id: int, league_code: str):
-        cache = self.pa._load_cache(league_code)
+        cache = current_season_only(self.pa._load_cache(league_code), league_code)  # solo stagione in corso
         if not cache: return None
 
         total = self._empty_betting_bucket()
@@ -291,7 +291,7 @@ class RosterManager:
 
     def get_player_impact(self, team_id: int, player_id: int, league_code: str):
         """Calculates the win rate with vs without a specific player."""
-        cache = self.pa._load_cache(league_code)
+        cache = current_season_only(self.pa._load_cache(league_code), league_code)  # solo stagione in corso
         if not cache: return None
         
         p_matches, p_wins = 0, 0
@@ -432,7 +432,7 @@ class RosterManager:
         team_info = self.pa._get_team_info(team_id)
         squad_players = team_info.get("squad", []) if team_info else []
         
-        cache = self.pa._load_cache(league_code)
+        cache = current_season_only(self.pa._load_cache(league_code), league_code)  # solo stagione in corso
         if not cache and not squad_players: return [], {}, {}
         
         roster_map = {}
@@ -717,7 +717,7 @@ class RosterManager:
 
     def get_team_rank_history(self, team_id: int, league_code: str):
         """Calculates the rank of a team for each matchday based on cached matches."""
-        cache = self.pa._load_cache(league_code)
+        cache = current_season_only(self.pa._load_cache(league_code), league_code)  # solo stagione in corso
         if not cache: return []
         
         matches_by_md = {}

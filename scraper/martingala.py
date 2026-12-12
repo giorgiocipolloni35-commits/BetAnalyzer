@@ -133,7 +133,9 @@ def analyze_martingala(league_key: str) -> dict:
     if not code:
         return {"success": False, "error": f"Campionato sconosciuto: {league_key}"}
 
-    cache = _load_cache(code)
+    from scraper.penalties import current_season_only
+    # Solo stagione in corso: due stagioni ordinate per giornata si sovrapponevano
+    cache = current_season_only(_load_cache(code), code)
     if not cache:
         return {"success": False, "error": "Cache non disponibile. Lancia il precache."}
 
