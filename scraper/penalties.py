@@ -925,30 +925,58 @@ class PenaltyAnalyzer:
             
         return sorted(results, key=lambda x: x["probability_score"], reverse=True)
 
-    def get_suspended_for_league(self, league_key: str):
-        """Returns a dict of team_id -> list of suspended players."""
+    def get_suspended_for_league(self, league_key: str, current_ids: set = None):
+        """Squalificati per la PROSSIMA partita: team_id -> [{player, reason}].
+
+        Solo stagione in corso (prima prendeva la giornata più alta della cache,
+        cioè la 38ª della stagione scorsa). Per ogni squadra guarda la SUA ultima
+        partita giocata: espulsione (rosso o doppio giallo) oppure 5°, 10°, 15°
+        giallo stagionale preso proprio in quella partita."""
         league_code = LEAGUE_CODES.get(league_key)
         if not league_code: return {}
         cache = self._load_cache(league_code)
         if not cache: return {}
-        
+        if current_ids is None:
+            current_ids = self.current_season_ids(league_code)
+        season = {k: d for k, d in cache.items() if current_ids is None or str(k) in current_ids}
+        if not season:
+            return {}
+
+        # Ultima partita di ogni squadra (giornata più alta della stagione in corso)
+        last_match = {}
+        for mid, d in season.items():
+            md = d.get("matchday") or 0
+            for tid in (d.get("home_id"), d.get("away_id")):
+                if tid is not None and md >= last_match.get(tid, (-1, None))[0]:
+                    last_match[tid] = (md, mid)
+
+        # Gialli stagionali fino all'ultima partita di ogni squadra, in ordine
+        yellows_before = {}
+        for mid, d in sorted(season.items(), key=lambda x: x[1].get("matchday") or 0):
+            for c in d.get("cards", []):
+                if c.get("card") == "YELLOW" and c.get("player_id") is not None:
+                    yellows_before.setdefault(c["player_id"], []).append(mid)
+
         suspensions = {}
-        # Find matches from the last 2 matchdays to detect recent red cards
-        sorted_matches = sorted(cache.items(), key=lambda x: (x[1].get("matchday") or 0), reverse=True)
-        if not sorted_matches: return {}
-        
-        latest_md = sorted_matches[0][1].get("matchday", 0)
-        # Simple logic: players with red card in the last matchday are suspended
-        for mid, detail in sorted_matches:
-            if detail.get("matchday", 0) < latest_md: break
-            for card in detail.get("cards", []):
-                if card.get("card") != "YELLOW":
-                    tid = card.get("team_id")
-                    if tid not in suspensions: suspensions[tid] = []
-                    suspensions[tid].append({
-                        "player": card.get("player"),
-                        "reason": "Squalifica (Espulsione)"
-                    })
+        for tid, (md, mid) in last_match.items():
+            d = season[mid]
+            seen = set()
+            for c in d.get("cards", []):
+                if c.get("team_id") != tid:
+                    continue
+                pid, kind = c.get("player_id"), c.get("card")
+                reason = None
+                if kind in ("RED", "YELLOW_RED", "SECOND_YELLOW"):
+                    reason = "Squalifica (Espulsione)"
+                elif kind == "YELLOW" and pid is not None:
+                    mids = yellows_before.get(pid, [])
+                    n = len(mids)
+                    # il giallo che porta a 5/10/15 è stato preso in questa partita
+                    if n and n % 5 == 0 and mids[-1] == mid:
+                        reason = f"Squalifica ({n}ª ammonizione)"
+                if reason and (pid, reason) not in seen:
+                    seen.add((pid, reason))
+                    suspensions.setdefault(tid, []).append({"player": c.get("player"), "reason": reason})
         return suspensions
 
     @staticmethod
