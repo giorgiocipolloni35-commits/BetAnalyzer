@@ -270,8 +270,8 @@ class CardAnalyzer:
             h2h_stats = self._build_h2h_card_stats(cache, home_id, away_id)
 
             # ── NEW: Team fatigue from fixture density (#9) ──
-            home_fatigue = self._compute_team_fatigue(cache, home_id, current_matchday)
-            away_fatigue = self._compute_team_fatigue(cache, away_id, current_matchday)
+            home_fatigue = self._compute_team_fatigue(cache, home_id, current_matchday, current_ids)
+            away_fatigue = self._compute_team_fatigue(cache, away_id, current_matchday, current_ids)
 
             picks = []
             for p in home_players + away_players:
@@ -941,16 +941,22 @@ class CardAnalyzer:
         return h2h
 
     @staticmethod
-    def _compute_team_fatigue(cache: dict, team_id: int, current_matchday: int) -> dict:
+    def _compute_team_fatigue(cache: dict, team_id: int, current_matchday: int,
+                              current_ids: set = None) -> dict:
         """Estimate team fatigue from cache fixture density (#9).
 
-        Counts matches in the last 3 matchdays to estimate calendar congestion.
+        Counts matches in the last 3 matchdays OF THE CURRENT SEASON (prima
+        contava anche le giornate con lo stesso numero della stagione scorsa:
+        6 partite invece di 3, ×1,12 a quasi tutte le squadre).
+        3 partite in 3 giornate è il calendario normale → 1,0.
         Returns {"matches_recent": N, "fatigue_mult": float}.
         """
         if current_matchday <= 0:
             return {"matches_recent": 0, "fatigue_mult": 1.0}
         count = 0
-        for detail in cache.values():
+        for mid, detail in cache.items():
+            if current_ids is not None and str(mid) not in current_ids:
+                continue
             md = detail.get("matchday") or 0
             if md < current_matchday - 2:  # last 3 matchdays
                 continue
@@ -960,9 +966,9 @@ class CardAnalyzer:
                 count += 1
         # 3 matches in 3 matchdays is normal (1/md)
         # 4+ means cup fixtures squeezed in, or double fixtures
-        if count >= 4:
+        if count >= 5:
             return {"matches_recent": count, "fatigue_mult": 1.12}
-        elif count >= 3:
+        elif count >= 4:
             return {"matches_recent": count, "fatigue_mult": 1.05}
         return {"matches_recent": count, "fatigue_mult": 1.0}
 
