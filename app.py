@@ -2959,6 +2959,7 @@ def api_cartellini(league_key):
                     result = ca.analyze_league(lk)
                     flag = LEAGUE_LABELS.get(lk, "")
                     for m in result.get("matches", []):
+                        m["_league"], m["_names"] = lk, (m["home_team"], m["away_team"])
                         m["home_team"] = f"{flag} {m['home_team']}"
                         m["away_team"] = f"{flag} {m['away_team']}"
                         all_matches.append(m)
@@ -2978,6 +2979,21 @@ def api_cartellini(league_key):
 
         # Cross-check cartellini con squalificati (FD.org) + assenti (Dashboard)
         _mark_absent_players(matches_out, league_key)
+
+        # Quota media "giocatore ammonito": solo le partite mostrate, entro 48 ore
+        try:
+            from scraper.card_odds import add_card_odds
+            by_league = {}
+            for m in matches_out:
+                lk = m.pop("_league", league_key)
+                home, away = m.pop("_names", (m["home_team"], m["away_team"]))
+                # stessa lista di pick: le quote finiscono anche nella partita originale
+                by_league.setdefault(lk, []).append({"home_team": home, "away_team": away,
+                                                     "utcDate": m.get("utcDate"), "top_picks": m["top_picks"]})
+            for lk, ms in by_league.items():
+                add_card_odds(ms, lk, ODDS_API_KEY)
+        except Exception as e:
+            logger.warning("Quote cartellini non aggiunte: %s", e)
 
         return jsonify({"success": True, "data": matches_out})
     except Exception as e:

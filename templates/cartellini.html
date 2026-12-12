@@ -180,6 +180,7 @@ function _formatDate(isoStr) {
                     html += '<span class="cards-pick-player">Giocatore</span>';
                     html += '<span class="cards-pick-team">Squadra</span>';
                     html += '<span class="cards-pick-stats">Statistiche</span>';
+                    html += '<span class="cards-pick-odds" title="Quota media per il giallo tra i bookmaker inglesi (William Hill, Betway, Betfair...). Snai può essere diversa.">Quota</span>';
                     html += '<span class="prob-badge" style="background:transparent;color:var(--text-muted)">Prob.</span>';
                     html += '</div>';
                     m.top_picks.forEach(function(p, i) {
@@ -233,6 +234,12 @@ function _formatDate(isoStr) {
                             statsHtml += '<br><span class="scorer-adv-line">' + advPills + '</span>';
                         }
 
+                        // Quota media per il giallo: "3,50"
+                        var oddsTxt = p.card_odds ? p.card_odds.toFixed(2).replace('.', ',') : '–';
+                        var oddsTitle = p.card_odds
+                            ? 'Quota media di ' + p.card_odds_books + ' bookmaker'
+                            : 'Quota non disponibile: esce a circa 2 giorni dalla partita, solo Serie A, Premier, Liga, Bundesliga e Ligue 1';
+
                         // Build data for mobile modal
                         var modalData = {
                             player: p.player,
@@ -254,6 +261,7 @@ function _formatDate(isoStr) {
                             ],
                             advPills: []
                         };
+                        if (p.card_odds) modalData.statsRows.unshift({label: 'Quota media giallo (' + p.card_odds_books + ' bookmaker)', value: oddsTxt});
                         if (p.fouls_per_game > 0) modalData.advPills.push({icon:'🦶', text:'Falli: ' + p.fouls_per_game + '/g', cls:'pill-card-fouls'});
                         if (p.tackles_per_game > 0.5) modalData.advPills.push({icon:'🦵', text:'Tackle: ' + p.tackles_per_game + '/g', cls:'pill-card-tackles'});
                         if (p.interceptions_per_game > 0.5) modalData.advPills.push({icon:'🧤', text:'Intercetti: ' + p.interceptions_per_game + '/g', cls:'pill-card-inter'});
@@ -268,6 +276,7 @@ function _formatDate(isoStr) {
                         html += '<span class="cards-pick-player">' + p.player + posLabel + diffBadge + absentBadge + lineupBadge + '</span>';
                         html += '<span class="cards-pick-team">' + loc + ' ' + p.team + underdogIcon + '</span>';
                         html += '<span class="cards-pick-stats">' + statsHtml + '</span>';
+                        html += '<span class="cards-pick-odds" title="' + oddsTitle + '">' + oddsTxt + '</span>';
                         html += '<span class="prob-badge ' + probClass + '">' + p.probability + '%</span>';
                         html += '</div>';
                     });

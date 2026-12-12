@@ -1961,6 +1961,12 @@ footer {
     border-right: 1px solid rgba(255,255,255,0.08);
     white-space: normal;
 }
+.cards-pick-odds {
+    width: 3.6rem; min-width: 3.6rem; text-align: center;
+    font-weight: 700; font-size: 0.85rem; color: #e2e8f0;
+    font-variant-numeric: tabular-nums;
+}
+.cards-pick-header .cards-pick-odds { font-size: 0.65rem; font-weight: 600; color: var(--text-muted); }
 .cards-pick-row .prob-badge {
     margin-left: 0; min-width: 3.5rem; text-align: center;
     padding: 0 0.5rem;
