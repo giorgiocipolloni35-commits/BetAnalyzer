@@ -560,6 +560,9 @@
             html += '<div class="mg-matchup-item ' + cls + '"><strong>' + pct + '%</strong>' + label + '</div>';
         });
         html += '</div>';
+        if (data.missing && data.missing.length) {
+            html += '<p class="mg-warn">⚠️ Dati non disponibili ora per: ' + data.missing.join(', ') + '</p>';
+        }
 
         avgEl.innerHTML = html;
     }

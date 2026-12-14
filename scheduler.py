@@ -108,6 +108,12 @@ def run_nightly():
             except Exception as e:
                 logger.error(f"  {league_key}: {e}")
             try:
+                # Nomi e posizioni per Martingala e Record: di giorno non si aspetta
+                from scraper.standings import load_standings
+                load_standings(code, refresh=True)
+            except Exception as e:
+                logger.error(f"  {league_key} classifica: {e}")
+            try:
                 pa.remap_fallback_ids(code)
             except Exception as e:
                 logger.error(f"  {league_key} id giocatori: {e}")

@@ -17,6 +17,8 @@ import os
 import logging
 from collections import defaultdict
 
+from scraper.standings import load_standings
+
 logger = logging.getLogger(__name__)
 
 LEAGUE_CODES = {
@@ -46,66 +48,6 @@ def _load_cache(league_code: str) -> dict:
         return {}
     with open(path) as f:
         return json.load(f)
-
-
-def _load_standings(league_code: str) -> dict:
-    """Load team ID -> {name, position} from competitions_stats_cache.
-
-    Falls back to Football-Data API standings if the cache file
-    doesn't exist or doesn't contain data for this league.
-    """
-    mapping = {}
-
-    # Try cached file first
-    try:
-        path = "data/competitions_stats_cache.json"
-        if os.path.exists(path):
-            with open(path) as f:
-                data = json.load(f)
-            code_to_key = {}
-            for key, val in data.items():
-                if isinstance(val, dict):
-                    code_to_key[val.get("league_code", "")] = key
-            league_key = code_to_key.get(league_code, "")
-            if league_key and league_key in data:
-                teams = data[league_key].get("teams", [])
-                for t in teams:
-                    mapping[t["id"]] = {
-                        "name": t["name"],
-                        "position": t.get("position", 99),
-                    }
-    except Exception as e:
-        logger.warning(f"Standings cache read error: {e}")
-
-    if mapping:
-        return mapping
-
-    # Fallback: call Football-Data API for standings
-    try:
-        import requests
-        api_key = os.environ.get("FOOTBALL_DATA_API_KEY", "")
-        if not api_key:
-            return mapping
-        url = f"https://api.football-data.org/v4/competitions/{league_code}/standings"
-        resp = requests.get(url, headers={"X-Auth-Token": api_key}, timeout=10)
-        if resp.status_code != 200:
-            return mapping
-        data = resp.json()
-        for table in data.get("standings", []):
-            if table.get("type") == "TOTAL":
-                for entry in table.get("table", []):
-                    team = entry.get("team", {})
-                    tid = team.get("id")
-                    if tid:
-                        mapping[tid] = {
-                            "name": team.get("name", f"Team {tid}"),
-                            "position": entry.get("position", 99),
-                        }
-        logger.info(f"Loaded {len(mapping)} teams from FD API for {league_code}")
-    except Exception as e:
-        logger.warning(f"FD API standings fallback error: {e}")
-
-    return mapping
 
 
 def _zone(position: int, total_teams: int) -> str:
@@ -140,7 +82,10 @@ def analyze_martingala(league_key: str) -> dict:
         return {"success": False, "error": "Cache non disponibile. Lancia il precache."}
 
     league_name = LEAGUE_NAMES.get(code, league_key)
-    standings = _load_standings(code)
+    standings = load_standings(code)
+    if not standings:
+        # Senza posizioni tutte finirebbero in zona "Bassa" e il punteggio sarebbe sbagliato
+        return {"success": False, "error": "Classifica non disponibile al momento, riprova tra un minuto."}
     team_names = {tid: info["name"] for tid, info in standings.items()}
     team_positions = {tid: info["position"] for tid, info in standings.items()}
     total_teams_in_league = len(standings) or 20
@@ -392,12 +337,14 @@ def _analyze_all_leagues() -> dict:
     all_data = []
     all_matchups = defaultdict(lambda: {"total": 0, "draws": 0})
     leagues_loaded = []
+    missing = []
 
     for league_key, code in LEAGUE_CODES.items():
         if code == "CL":
             continue  # Skip CL — no stable standings for zone logic
         r = analyze_martingala(league_key)
         if not r.get("success"):
+            missing.append(LEAGUE_NAMES.get(code, code))
             continue
         league_name = r["league"]
         leagues_loaded.append(league_name)
@@ -417,6 +364,9 @@ def _analyze_all_leagues() -> dict:
             # we just show per-league matchup data isn't meaningful — skip
             pass
 
+    if not all_data:
+        return {"success": False, "error": "Dati non disponibili al momento, riprova tra un minuto."}
+
     # Sort all by opportunity
     all_data.sort(key=lambda x: x["opportunity"], reverse=True)
 
@@ -435,6 +385,7 @@ def _analyze_all_leagues() -> dict:
         "matchup_draw_pct": {},
         "hot_matchups": _find_hot_matchups(all_data),
         "leagues_loaded": leagues_loaded,
+        "missing": missing,
         "data": all_data,
     }
 

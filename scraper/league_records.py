@@ -28,20 +28,6 @@ def _load_cache(code: str) -> dict:
         return json.load(f)
 
 
-def _load_standings(code: str) -> dict:
-    """Load team names from standings cache."""
-    path = "data/competitions_stats_cache.json"
-    if not os.path.exists(path):
-        return {}
-    with open(path) as f:
-        data = json.load(f)
-    # data is dict: {"Italy Serie A": {"league_code": "SA", "teams": [...]}, ...}
-    for league_name, entry in data.items():
-        if isinstance(entry, dict) and entry.get("league_code") == code:
-            return {t["id"]: t["name"] for t in entry.get("teams", [])}
-    return {}
-
-
 def get_league_records(league_key: str) -> dict:
     """Calculate all league records for a given league."""
     code = LEAGUE_CODES.get(league_key)
@@ -58,7 +44,8 @@ def get_league_records(league_key: str) -> dict:
         return {"success": False, "error": "Cache non disponibile"}
 
     # Load team names
-    team_names = _load_standings(code)
+    from scraper.standings import load_standings
+    team_names = {tid: t["name"] for tid, t in load_standings(code).items()}
 
     # --- Accumulators ---
     teams = {}  # team_id -> stats
