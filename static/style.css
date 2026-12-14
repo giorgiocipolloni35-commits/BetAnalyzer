@@ -691,7 +691,8 @@ main {
     border: none;
     padding: 0.8rem 2rem;
     border-radius: 12px;
-    font-weight: 800;
+    font-family: inherit;
+    font-weight: 700;
     font-size: 1rem;
     cursor: pointer;
     display: flex;
@@ -705,7 +706,7 @@ main {
 }
 
 .btn-text {
-    font-weight: 900;
+    font-weight: 700;
     letter-spacing: 0.05em;
     text-shadow: 0 1px 2px rgba(0,0,0,0.2);
 }

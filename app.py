@@ -29,6 +29,10 @@ app = Flask(__name__)
 from db.database import init_db
 init_db()
 
+# Le pagine usano subito l'ultimo calendario salvato e lo aggiornano in sottofondo
+from scraper import penalties as _penalties
+_penalties.SERVE_STALE = True
+
 # ------------------------------------------------------------------ #
 #  Config                                                              #
 # ------------------------------------------------------------------ #
@@ -2987,7 +2991,17 @@ def api_cartellini(league_key):
         except Exception as e:
             logger.warning("Quote cartellini non aggiunte: %s", e)
 
-        return jsonify({"success": True, "data": matches_out})
+        # Di default solo le prossime 3 settimane: tutta la stagione pesa 2 MB
+        hidden = 0
+        if request.args.get("all") != "1":
+            limit = (datetime.now(timezone.utc) + timedelta(days=21)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            matches_out.sort(key=lambda m: m.get("utcDate") or "")
+            near = sum((m.get("utcDate") or "") <= limit for m in matches_out)
+            keep = max(near, 20)
+            hidden = max(0, len(matches_out) - keep)
+            matches_out = matches_out[:keep]
+
+        return jsonify({"success": True, "data": matches_out, "hidden": hidden})
     except Exception as e:
         logger.error(f"Errore analisi cartellini: {e}")
         return jsonify({"success": False, "error": str(e)})

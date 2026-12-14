@@ -5,7 +5,9 @@ import requests
 import json
 import re
 import time
+import threading
 import logging
+from datetime import datetime, timezone
 
 # Configurazione logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s', datefmt='%H:%M:%S')
@@ -29,9 +31,56 @@ BASE_URL = "https://api.football-data.org/v4"
 CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "penalties")
 
 _SEASON_IDS_MEMO = {}  # codice campionato -> (istante, id partite della stagione in corso)
-# Elenco partite completo per campionato, 3 minuti: più pagine chiedono la stessa lista di seguito
-_MATCH_LIST_MEMO = {}
-_STANDINGS_MEMO = {}  # endpoint classifica -> (istante, risposta), 10 minuti
+
+# ── Calendari e classifiche di football-data, condivisi fra sito, worker e nightly ──
+# Il limite è di 10 richieste al minuto per tutti: quando il nightly le aveva usate, una
+# pagina restava ferma 60 secondi. La copia su disco evita richieste doppie e il sito
+# (SERVE_STALE) mostra subito l'ultima copia mentre la aggiorna in sottofondo.
+FD_DIR = os.path.join(os.path.dirname(CACHE_DIR), "fd_lists")
+FD_FRESH = {"matches": 180, "standings": 600}  # secondi
+FD_STALE_MAX = 86400
+FD_REFRESH_PAUSE = 7   # fra due aggiornamenti in sottofondo: resta sotto il limite
+SERVE_STALE = False    # app.py lo accende; nightly e worker vogliono dati freschi
+
+_FD_MEMO = {}  # endpoint -> (istante, risposta)
+_fd_pending, _fd_lock, _fd_one_at_a_time = set(), threading.Lock(), threading.Lock()
+
+
+def _fd_path(endpoint):
+    return os.path.join(FD_DIR, endpoint.strip("/").replace("/", "_") + ".json")
+
+
+def _fd_saved(endpoint):
+    """(istante, risposta) più recente fra memoria e disco, o None."""
+    hit = _FD_MEMO.get(endpoint)
+    fresh = FD_FRESH[endpoint.rsplit("/", 1)[1]]
+    if hit and time.time() - hit[0] < fresh:
+        return hit
+    try:
+        path = _fd_path(endpoint)
+        if not hit or os.path.getmtime(path) > hit[0] + 1:
+            with open(path) as f:
+                saved = json.load(f)
+            hit = _FD_MEMO[endpoint] = (saved["ts"], saved["data"])
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        logger.warning(f"Copia di {endpoint} illeggibile: {e}")
+    return hit
+
+
+def _fd_store(endpoint, data):
+    now = time.time()
+    _FD_MEMO[endpoint] = (now, data)
+    path = _fd_path(endpoint)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        os.makedirs(FD_DIR, exist_ok=True)
+        with open(tmp, "w") as f:
+            json.dump({"ts": now, "data": data}, f)
+        os.replace(tmp, path)
+    except Exception as e:
+        logger.warning(f"Copia di {endpoint} non salvata: {e}")
 
 
 def season_ids(league_code):
@@ -103,35 +152,67 @@ class PenaltyAnalyzer:
         # Elenco partite di un campionato filtrato per stato: il filtro lato server di
         # football-data può saltare partite (Championship 26/27: 116 finite invece di
         # 240). Si chiede l'elenco intero e si filtra qui.
-        if params and params.get("status") and re.fullmatch(r"/competitions/[^/]+/matches", endpoint):
+        if params and set(params) == {"status"} and re.fullmatch(r"/competitions/[^/]+/matches", endpoint):
             wanted = {x.strip() for x in params["status"].split(",")}
-            rest = {k: v for k, v in params.items() if k != "status"}
-            key = (endpoint, tuple(sorted(rest.items())))
-            hit = _MATCH_LIST_MEMO.get(key)
-            if hit and time.time() - hit[0] < 180:
-                data = hit[1]
-            else:
-                data = self._get(endpoint, rest or None)
-                if not data:
-                    return data
-                _MATCH_LIST_MEMO[key] = (time.time(), data)
-            return dict(data, matches=[m for m in data.get("matches", []) if m.get("status") in wanted])
+            ts, data = self._fd_cached(endpoint)
+            if not data:
+                return None
+            matches = [m for m in data.get("matches", []) if m.get("status") in wanted]
+            if time.time() - ts > FD_FRESH["matches"]:
+                # Copia non recente: una partita già iniziata non è più "in programma"
+                now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                matches = [m for m in matches if m["status"] not in ("SCHEDULED", "TIMED")
+                           or (m.get("utcDate") or "") > now]
+            return dict(data, matches=matches)
+        if not params and endpoint.endswith("/standings"):
+            return self._fd_cached(endpoint)[1]
+        return self._request(endpoint, params)
 
-        is_standings = endpoint.endswith("/standings") and not params
-        if is_standings:
-            hit = _STANDINGS_MEMO.get(endpoint)
-            if hit and time.time() - hit[0] < 600:
-                return hit[1]
+    def _fd_cached(self, endpoint):
+        """(istante, risposta) di un calendario completo o di una classifica."""
+        hit = _fd_saved(endpoint)
+        age = time.time() - hit[0] if hit else None
+        if hit and age < FD_FRESH[endpoint.rsplit("/", 1)[1]]:
+            return hit
+        usable = hit if hit and age < FD_STALE_MAX else None
+        if usable and SERVE_STALE:
+            self._fd_refresh_later(endpoint)
+            return usable
+        data = self._request(endpoint)
+        if data:
+            _fd_store(endpoint, data)
+            return _FD_MEMO[endpoint]
+        return usable or (0, None)
 
+    def _fd_refresh_later(self, endpoint):
+        with _fd_lock:
+            if endpoint in _fd_pending:
+                return
+            _fd_pending.add(endpoint)
+
+        def run():
+            try:
+                with _fd_one_at_a_time:
+                    data = self._request(endpoint)
+                    if data:
+                        _fd_store(endpoint, data)
+                    time.sleep(FD_REFRESH_PAUSE)
+            except Exception as e:
+                logger.warning(f"{endpoint} non aggiornato: {e}")
+            finally:
+                with _fd_lock:
+                    _fd_pending.discard(endpoint)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _request(self, endpoint, params=None):
+        """Richiesta a football-data; se il limite al minuto è raggiunto aspetta."""
         url = f"{BASE_URL}{endpoint}"
         for attempt in range(3):
             try:
                 resp = requests.get(url, headers=self.headers, params=params, timeout=30)
                 if resp.status_code == 200:
-                    data = resp.json()
-                    if is_standings:
-                        _STANDINGS_MEMO[endpoint] = (time.time(), data)
-                    return data
+                    return resp.json()
                 if resp.status_code == 429:
                     wait = int(resp.headers.get("Retry-After", 60))
                     logger.warning(f"Rate limited, waiting {wait}s (attempt {attempt+1}/3)")
