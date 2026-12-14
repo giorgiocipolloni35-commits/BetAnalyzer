@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 
 # Una previsione conta come "value bet" se probabilità × quota supera questa soglia
 VALUE_THRESHOLD = 1.05
+# Da questa versione le probabilità dei cartellini sono corrette sui dati veri (vedi scraper/cards.py)
+CARD_MODEL_OK = 2
+OLD = ", modello vecchio"
 # Dopo quanti giorni una partita senza dettagli si chiude solo col risultato
 DETAILS_GRACE_DAYS = 4
 
@@ -254,7 +257,6 @@ MARKETS = [
 
 def build_report():
     from db.database import _get_conn
-    from scraper.cards import CARD_MODEL
     conn = _get_conn()
     try:
         rows = conn.execute("""SELECT * FROM prediction_log
@@ -263,21 +265,22 @@ def build_report():
         open_count = conn.execute("SELECT COUNT(*) FROM prediction_log WHERE settled_at IS NULL").fetchone()[0]
 
         calib = {"1X2": [], "Over 2.5": [], "GG": [], "Cartellini": [], "Marcatori": [],
-                 "Cartellini, modello vecchio": []}
+                 "1X2" + OLD: [], "Over 2.5" + OLD: [], "GG" + OLD: [], "Cartellini" + OLD: []}
         value_bets = defaultdict(lambda: {"bets": 0, "won": 0, "staked": 0.0, "profit": 0.0,
                                           "clv_sum": 0.0, "clv_n": 0, "beat_close": 0})
         value_list = []
         card_bets = []
         for r in rows:
             h, a = r["actual_home_goals"], r["actual_away_goals"]
+            old = "" if r["model_version"] else OLD  # prima le stime non partivano dalle quote
             probs = {"1": r["model_home_win"], "X": r["model_draw"], "2": r["model_away_win"]}
             if all(v is not None for v in probs.values()):
                 for k, won in (("1", h > a), ("X", h == a), ("2", h < a)):
-                    calib["1X2"].append((probs[k], int(won)))
+                    calib["1X2" + old].append((probs[k], int(won)))
             if r["model_over25"] is not None:
-                calib["Over 2.5"].append((r["model_over25"], int(h + a > 2)))
+                calib["Over 2.5" + old].append((r["model_over25"], int(h + a > 2)))
             if r["model_gg"] is not None:
-                calib["GG"].append((r["model_gg"], int(h > 0 and a > 0)))
+                calib["GG" + old].append((r["model_gg"], int(h > 0 and a > 0)))
 
             if r["card_picks_json"] and r["actual_cards"] is not None:
                 actual = json.loads(r["actual_cards"])
@@ -285,8 +288,8 @@ def build_report():
                     if p.get("probability") is None:
                         continue
                     prob = float(p["probability"])
-                    if p.get("model") != CARD_MODEL:
-                        calib["Cartellini, modello vecchio"].append((prob, int(_name_hit(p.get("player"), actual))))
+                    if (p.get("model") or 1) < CARD_MODEL_OK:
+                        calib["Cartellini" + OLD].append((prob, int(_name_hit(p.get("player"), actual))))
                         continue
                     if not p.get("starter"):
                         continue
@@ -321,6 +324,8 @@ def build_report():
                 if prob / 100 * odds_open < VALUE_THRESHOLD:
                     continue
                 won = won_fn(h, a)
+                if old and market in ("GG", "NG"):
+                    continue  # quote non vere: il programma le stimava dall'Over 2.5
                 v = value_bets[market]
                 v["bets"] += 1
                 v["won"] += int(won)

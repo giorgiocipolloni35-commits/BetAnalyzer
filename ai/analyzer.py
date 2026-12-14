@@ -392,7 +392,7 @@ def model_market_probs(lambda_home: float, lambda_away: float, aggregates: dict 
     }
     probs = {k: v * 100 for k, v in probs.items()}
     agg = aggregates or {}
-    for key, market in (("home_win", "1"), ("draw", "X"), ("away_win", "2"), ("over_25", "OVER 2.5")):
+    for key, market in (("home_win", "1"), ("draw", "X"), ("away_win", "2"), ("over_25", "OVER 2.5"), ("gg", "GG")):
         if agg.get(key):
             probs[market] = float(agg[key])
     probs["UNDER 1.5"] = 100 - probs["OVER 1.5"]
@@ -662,6 +662,7 @@ def analyze_all(matches: list[Match], api_key: str, model: str,
                 for cm in cs_by_league[lk]:
                     ch, ca = cm["home_team"].strip().lower(), cm["away_team"].strip().lower()
                     if (mh in ch or ch in mh) and (ma in ca or ca in ma):
+                        cm = csa.with_odds(cm, match.odds)
                         model_probs_by_match[match.id] = model_market_probs(
                             cm.get("lambda_home"), cm.get("lambda_away"), cm.get("aggregates"))
                         break

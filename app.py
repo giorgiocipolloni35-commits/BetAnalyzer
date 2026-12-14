@@ -1451,6 +1451,7 @@ def api_xg_ev():
                 if not cm:
                     continue
 
+                cm = csa.with_odds(cm, m.odds)
                 xg_home = cm["lambda_home"]
                 xg_away = cm["lambda_away"]
                 agg = cm.get("aggregates", {})

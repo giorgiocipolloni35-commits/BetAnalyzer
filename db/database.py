@@ -217,6 +217,10 @@ def init_db():
         conn.execute("ALTER TABLE player_stats_cache ADD COLUMN rating REAL DEFAULT 0")
     except Exception:
         pass  # column already exists
+    try:
+        conn.execute("ALTER TABLE prediction_log ADD COLUMN model_version INTEGER")
+    except Exception:
+        pass  # column already exists
     conn.close()
     logger.info(f"Database inizializzato: {DB_PATH}")
 
@@ -273,11 +277,11 @@ def save_prediction_log(match_key: str, home_team: str, away_team: str,
              model_home_win, model_draw, model_away_win, model_over25, model_gg,
              lambda_home, lambda_away, draw_boost, home_boost,
              motivation_home, motivation_away,
-             scorer_picks_json, card_picks_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             scorer_picks_json, card_picks_json, model_version)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (match_key, home_team, away_team, league, match_date, now,
               hw, dd, aw, o25, gg_pct, lh, la, db, hb,
-              mot_h, mot_a, sc_json, cd_json))
+              mot_h, mot_a, sc_json, cd_json, (cs_data or {}).get("model")))
         conn.commit()
         logger.info(f"📊 Prediction logged: {match_key}")
     except Exception as e:

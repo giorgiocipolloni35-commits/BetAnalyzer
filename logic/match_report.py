@@ -131,7 +131,7 @@ def match_pairs(pairs, sides, limit=4):
 
 
 def market_rows(aggregates, bookmakers):
-    """Un mercato per riga: stima del modello e quota migliore. Un posto solo, così
+    """Un mercato per riga: stima e quota migliore. Un posto solo, così
     non può più uscire "gioca GG" accanto a "NG di valore"."""
     rows = []
     for label, key, attr in (("1", "home_win", "home"), ("X", "draw", "draw"), ("2", "away_win", "away"),
@@ -254,7 +254,7 @@ def to_text(r):
     if r["markets"]:
         out += ["", "## 📊 Partita"]
         for m in r["markets"]:
-            out.append(f"• {m['market']}: modello {_num(m['prob'], 1)}%"
+            out.append(f"• {m['market']}: stima {_num(m['prob'], 1)}%"
                        + (f" | quota {_num(m['odds'])} ({m['book']})" if m["odds"] else ""))
         if r.get("scores"):
             out.append("• Risultati più probabili: " + ", ".join(r["scores"]))
@@ -365,9 +365,9 @@ def to_html(r, site_url=""):
         rows = [[f"<b>{m['market']}</b>", f"{_num(m['prob'], 1)}%", _num(100 / m["prob"]),
                  _good(_num(m["odds"]), m["ev"] >= 5) if m["odds"] else "–"] for m in r["markets"]]
         extra = f'<div style="font-size:14px;color:{_TEXT};padding-top:10px;">Risultati più probabili: <b>{escape(", ".join(r["scores"]))}</b></div>' if r.get("scores") else ""
-        body += _section("📊 Partita", _table(["Esito", "Modello", "Quota giusta", "Quota migliore"], rows) + extra,
-                         "In verde le quote almeno il 5% sopra la stima del modello. Se la differenza è molto grande, "
-                         "di solito sbaglia il modello e non il bookmaker.")
+        body += _section("📊 Partita", _table(["Esito", "Stima", "Quota giusta", "Quota migliore"], rows) + extra,
+                         "Stima ricavata dalle quote di tutti i bookmaker, quando ci sono: sulle partite passate sbaglia meno "
+                         "del nostro modello. In verde una quota almeno il 5% sopra la stima: controlla che sia ancora quella.")
     if r.get("halves"):
         body += _section("⏱ Primo e secondo tempo", _table(["Esito", "Prob."], [[escape(a), f"<b>{b}</b>"] for a, b in r["halves"]]),
                          "Calcolo separato dalla tabella qui sopra: i numeri possono non coincidere.")

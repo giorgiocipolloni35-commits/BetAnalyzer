@@ -6,6 +6,7 @@ import math
 import logging
 from scraper.penalties import PenaltyAnalyzer
 from logic.match_importance import detect_derby
+from logic.market_probs import MATCH_MODEL, apply_odds, calibrate_model, find_odds, saved_odds
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,12 @@ class CorrectScoreAnalyzer:
                                   params={"status": "SCHEDULED,TIMED"})
         if not scheduled:
             return {"matches": [], "error": "Nessuna partita programmata."}
+
+        try:
+            odds_matches = saved_odds(league_key)
+        except Exception as e:
+            logger.warning(f"Quote salvate non lette per {league_key}: {e}")
+            odds_matches = []
 
         results = []
         seen = set()
@@ -330,7 +337,10 @@ class CorrectScoreAnalyzer:
                                  "prob": grid[i][j]})
             flat.sort(key=lambda x: x["prob"], reverse=True)
 
-            results.append({
+            agg = calibrate_model(agg)
+            result = {
+                "home_id": h_id,
+                "away_id": a_id,
                 "home_team": h_name,
                 "away_team": a_name,
                 "home_pos": h_pos,
@@ -360,11 +370,18 @@ class CorrectScoreAnalyzer:
                 "away_defense_form": round(a_stats.get("recent_away_conceded", 0), 2),
                 "home_recent_scores": h_stats.get("recent_scores", []),
                 "away_recent_scores": a_stats.get("recent_scores", []),
-            })
+                "prob_source": "modello",
+                "model": MATCH_MODEL,
+            }
+            results.append(self.with_odds(result, find_odds(h_name, a_name, m.get("utcDate"), odds_matches)))
 
         # Ordina cronologicamente (prossimi prima)
         results.sort(key=lambda x: x.get("utcDate") or "9999")
         return {"matches": results}
+
+    def with_odds(self, match: dict, bookmakers) -> dict:
+        """Stime prese dalle quote, molto più precise del modello. Senza quote non cambia."""
+        return apply_odds(match, bookmakers, self._compute_grid) if bookmakers else match
 
     # ─────────────────── stats ───────────────────
 

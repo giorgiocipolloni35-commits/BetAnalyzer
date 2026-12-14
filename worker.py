@@ -821,6 +821,8 @@ class BetAnalyzerWorker:
         cards = analyzer("cartellini", lambda: CardAnalyzer(fd_key).analyze_league(league_key, top=60))
         scorers = analyzer("marcatori", lambda: ScorerAnalyzer(fd_key).analyze_league(league_key, top=60))
         score_model = analyzer("risultato", lambda: CorrectScoreAnalyzer(fd_key).analyze_league(league_key))
+        if score_model and m_dict.get("odds"):
+            score_model = part("stime dalle quote", lambda: CorrectScoreAnalyzer(fd_key).with_odds(score_model, m_dict["odds"]), score_model)
         halves = analyzer("primo tempo", lambda: HalfTimeAnalyzer(fd_key).analyze_league(league_key))
         if cards:
             from scraper.card_odds import add_card_odds
@@ -1095,4 +1097,6 @@ class BetAnalyzerWorker:
             time.sleep(self.CHECK_INTERVAL)
 
 if __name__ == "__main__":
+    from db.database import init_db
+    init_db()  # il worker può partire prima del sito: le colonne nuove devono già esserci
     BetAnalyzerWorker().run()

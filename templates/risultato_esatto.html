@@ -5,7 +5,7 @@
 <section class="rigori-page">
     <div class="rigori-header">
         <h1 class="rigori-title">🎯 Risultato Esatto — Correct Score</h1>
-        <p class="rigori-desc">Previsione probabilistica con modello Poisson + correzione Dixon-Coles, basata su forza offensiva/difensiva e medie campionato.</p>
+        <p class="rigori-desc">Stima ricavata dalle quote dei bookmaker quando ci sono, altrimenti dal nostro modello (forza in attacco e in difesa, medie del campionato), che sbaglia di più.</p>
     </div>
 
     <div class="rigori-controls">
@@ -453,6 +453,7 @@ function renderMatch(m) {
             <div class="cs-meta">
                 ${m.matchday ? `<span class="cs-badge cs-badge-md">Giornata ${m.matchday}</span>` : ''}
                 <span class="cs-badge cs-badge-lambda">⚽ Gol attesi: ${m.home_team} ${m.lambda_home} — ${m.away_team} ${m.lambda_away}</span>
+                <span class="cs-badge cs-badge-md">Stima ${m.prob_source === 'quote' ? 'dalle quote' : 'dal modello'}</span>
             </div>
         </div>
         <div class="cs-body">
