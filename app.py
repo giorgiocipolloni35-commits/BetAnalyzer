@@ -3003,6 +3003,88 @@ def api_cartellini(league_key):
 
 
 # ------------------------------------------------------------------ #
+#  Coppie cartellini — compagni che si danno il cambio                  #
+# ------------------------------------------------------------------ #
+
+_PAIRS_MEMO = {}  # campionato -> (istante, coppie); 10 minuti
+
+
+def _card_pairs(league_key):
+    """Coppie di un campionato con la prossima partita e gli assenti."""
+    import time as _time
+    hit = _PAIRS_MEMO.get(league_key)
+    if hit and _time.time() - hit[0] < 600:
+        return hit[1]
+    from logic.card_pairs import build_pairs
+    from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES
+    pa = PenaltyAnalyzer(FOOTBALL_DATA_KEY)
+    code = LEAGUE_CODES[league_key]
+    cache = pa._load_cache(code)
+    current_ids = pa.current_season_ids(code) if cache else None
+    if not current_ids:
+        # Senza sapere quali partite sono di quest'anno si mostrerebbero le coppie dell'anno scorso
+        raise ValueError("Dati della stagione non disponibili al momento, riprova tra qualche minuto")
+    pairs = build_pairs(cache, current_ids)
+
+    scheduled = pa._get(f"/competitions/{code}/matches", params={"status": "SCHEDULED,TIMED"}) or {}
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    next_match, team_names = {}, {}
+    for m in sorted(scheduled.get("matches", []), key=lambda m: m.get("utcDate") or ""):
+        for side in ("homeTeam", "awayTeam"):
+            team = m.get(side) or {}
+            team_names[team.get("id")] = team.get("name")
+            if (m.get("utcDate") or "") > now:
+                next_match.setdefault(team.get("id"), m)
+
+    # Squalificati, infortunati e formazioni: stesso controllo della pagina Cartellini
+    by_match = {}
+    for x in pairs:
+        x["league"], x["flag"] = league_key, LEAGUE_LABELS.get(league_key, "")
+        x["team"] = team_names.get(x["team_id"]) or "?"
+        m = next_match.get(x["team_id"])
+        x["next"] = m and {"home": m["homeTeam"]["name"], "away": m["awayTeam"]["name"], "date": m["utcDate"]}
+        if m:
+            entry = by_match.setdefault(m["id"], {"home_team": m["homeTeam"]["name"],
+                                                  "away_team": m["awayTeam"]["name"], "top_picks": []})
+            for p in x["players"]:
+                p.update(team_id=x["team_id"], is_home=m["homeTeam"]["id"] == x["team_id"])
+                entry["top_picks"].append(p)
+    try:
+        _mark_absent_players(list(by_match.values()), league_key)
+    except Exception as e:
+        logger.warning("Coppie cartellini, assenti non controllati: %s", e)
+    _PAIRS_MEMO[league_key] = (_time.time(), pairs)
+    return pairs
+
+
+@app.route("/coppie-cartellini")
+def coppie_cartellini_page():
+    return render_template("coppie_cartellini.html", state=_state, labels=LEAGUE_LABELS,
+                           names=LEAGUE_DISPLAY_NAMES,
+                           leagues=[k for k in LEAGUE_KEYS_ALL if k != "world_cup"])
+
+
+@app.route("/api/coppie-cartellini/<league_key>")
+def api_coppie_cartellini(league_key):
+    if not FOOTBALL_DATA_KEY:
+        return jsonify({"success": False, "error": "FOOTBALL_DATA_API_KEY non configurata"})
+    keys = [k for k in LEAGUE_KEYS_ALL if k != "world_cup"]
+    if league_key != "all" and league_key not in keys:
+        return jsonify({"success": False, "error": "Campionato sconosciuto"}), 404
+    out, error, missing = [], None, []
+    for lk in (keys if league_key == "all" else [league_key]):
+        try:
+            out.extend(_card_pairs(lk))
+        except Exception as e:
+            logger.error("Coppie cartellini %s: %s", lk, e)
+            error = str(e)
+            missing.append(LEAGUE_DISPLAY_NAMES.get(lk, lk))
+    if error and not out:
+        return jsonify({"success": False, "error": error})
+    return jsonify({"success": True, "data": out, "missing": missing})
+
+
+# ------------------------------------------------------------------ #
 #  Arbitri — Referee Statistics                                         #
 # ------------------------------------------------------------------ #
 

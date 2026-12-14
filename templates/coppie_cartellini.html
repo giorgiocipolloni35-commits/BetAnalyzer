@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}BetAnalyzer — Coppie cartellini{% endblock %}
+
+{% block extra_css %}
+<style>
+.cp-rule { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.7rem 0.9rem; margin-bottom: 1rem; font-size: 0.85rem; line-height: 1.5; }
+.cp-rule summary { cursor: pointer; font-weight: 700; }
+.cp-rule p { margin: 0.5rem 0 0; color: var(--text-muted); }
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 0.9rem; }
+.cp-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem 0.9rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.cp-head { display: flex; justify-content: space-between; gap: 0.6rem; align-items: flex-start; }
+.cp-names { font-weight: 700; font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.cp-sub { color: var(--text-muted); font-size: 0.78rem; margin-top: 0.2rem; }
+.cp-prob { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cp-prob strong { font-size: 1.15rem; }
+.cp-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
+.cp-fact { background: var(--surface2); border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.75rem; color: var(--text-muted); }
+.cp-fact b { display: block; font-size: 0.95rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.cp-player { font-size: 0.8rem; line-height: 1.45; }
+.cp-player span { color: var(--text-muted); }
+.cp-warn { color: #f59e0b; font-size: 0.78rem; }
+#cp-search { min-width: 0; }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="rigori-page">
+    <div class="rigori-header">
+        <h1 class="rigori-title">🔁 Coppie cartellini</h1>
+        <p class="rigori-desc">Compagni che si danno il cambio durante la partita, per la combo «tutti cartellino» con il sostituto compreso.</p>
+    </div>
+
+    <details class="cp-rule">
+        <summary>Come si vince e come leggere i numeri</summary>
+        <p>Regola usata: ogni giocatore vale se viene ammonito o espulso <b>lui o chi lo sostituisce</b>. Se B entra per A, <b>il cartellino di B basta per tutti e due</b>; quello del solo A non basta.</p>
+        <p>Controlla la regola sulla (i) della scommessa: se il sostituto non conta, servono due cartellini e questi numeri non valgono.</p>
+        <p><b>Probabilità</b>: vale per una partita in cui giocano tutti e due. <b>Quota giusta</b>: sotto quella quota la giocata non conviene, sopra sì, se la stima è corretta.</p>
+        <p>Chi si è alternato spesso in passato poi lo fa un po' meno: la probabilità ne tiene già conto.</p>
+    </details>
+
+    <div class="rigori-controls" style="flex-wrap:wrap;">
+        <select id="cp-league" class="rigori-select" aria-label="Campionato">
+            {% for key in leagues %}<option value="{{ key }}">{{ labels.get(key, '') }} {{ names.get(key, key) }}</option>{% endfor %}
+            <option value="all">🌍 Tutti i campionati</option>
+        </select>
+        <select id="cp-swaps" class="rigori-select" aria-label="Cambi minimi">
+            <option value="2">Almeno 2 cambi</option>
+            <option value="3" selected>Almeno 3 cambi</option>
+            <option value="5">Almeno 5 cambi</option>
+        </select>
+        <select id="cp-sort" class="rigori-select" aria-label="Ordine">
+            <option value="swaps">Si alternano di più</option>
+            <option value="prob">Più probabili</option>
+            <option value="date">Giocano prima</option>
+        </select>
+        <input id="cp-search" class="rigori-select" type="search" placeholder="Giocatore o squadra" aria-label="Cerca giocatore o squadra">
+    </div>
+
+    <div id="cp-status" class="rigori-status" role="status"></div>
+    <div id="cp-results" class="cp-grid"></div>
+</section>
+
+<script>
+(function() {
+    const $ = id => document.getElementById(id);
+    const league = $('cp-league'), swaps = $('cp-swaps'), sort = $('cp-sort'), search = $('cp-search');
+    const status = $('cp-status'), results = $('cp-results');
+    const LIMIT = 60;
+    let pairs = [], missing = [], request = 0;
+
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const plain = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const num = n => Number(n).toLocaleString('it-IT', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+    const times = n => n === 1 ? '1 volta' : n + ' volte';
+    const cards = n => n === 1 ? '1 cartellino' : n + ' cartellini';
+    const when = iso => new Date(iso).toLocaleString('it-IT', {weekday:'short', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
+
+    function say(text, kind) {
+        status.style.display = text ? 'block' : 'none';
+        status.className = 'rigori-status' + (kind ? ' rigori-' + kind : '');
+        status.textContent = text;
+    }
+
+    function playerLine(p, other) {
+        let t = '<b>' + esc(p.player) + '</b> <span>— ' + cards(p.cards) + ' in ' + p.matches + ' gare, titolare ' + p.started;
+        if (p.enters_for_other) {
+            t += '. Entra per ' + esc(other.player) + ' ' + times(p.enters_for_other) + ', in media al ' + p.enter_minute + "'";
+        }
+        if (p.sub_matches) t += '. Da subentrato: ' + cards(p.sub_cards) + ' su ' + p.sub_matches;
+        t += '</span>';
+        if (p.absent) t += ' <span class="cards-absent-badge">' + esc(p.absent_reason || 'Assente') + '</span>';
+        else if (p.lineup_status === 'starter') t += ' <span class="lineup-badge lineup-starter">TITOLARE</span>';
+        else if (p.lineup_status === 'bench') t += ' <span class="lineup-badge lineup-bench">PANCHINA</span>';
+        else if (p.lineup_status === 'out') t += ' <span class="lineup-badge lineup-out">FUORI ROSA</span>';
+        return '<div class="cp-player">' + t + '</div>';
+    }
+
+    function card(x) {
+        const a = x.players[0], b = x.players[1];
+        let warn = '';
+        if (a.absent || b.absent || a.lineup_status === 'out' || b.lineup_status === 'out') warn = 'Uno dei due non è disponibile per la prossima partita.';
+        else if (a.lineup_status === 'starter' && b.lineup_status === 'starter') warn = 'Partono tutti e due titolari: non possono darsi il cambio.';
+        else if (a.lineup_status === 'bench' && b.lineup_status === 'bench') warn = 'Sono tutti e due in panchina.';
+        const next = x.next ? esc(x.next.home) + ' - ' + esc(x.next.away) + ', ' + when(x.next.date) : 'Prossima partita non in calendario';
+        return '<article class="cp-card"><div class="cp-head"><div><div class="cp-names">' + esc(a.player) + ' + ' + esc(b.player) + '</div>' +
+            '<div class="cp-sub">' + esc(x.flag) + ' ' + esc(x.team) + '<br>' + next + '</div></div>' +
+            '<div class="cp-prob"><strong>' + num(x.prob) + '%</strong><div class="cp-sub">quota giusta<br><b>' + num(x.fair_odds) + '</b></div></div></div>' +
+            '<div class="cp-facts"><div class="cp-fact"><b>' + x.swaps + ' su ' + x.together + '</b>si sono dati il cambio, nelle gare giocate da tutti e due</div>' +
+            '<div class="cp-fact"><b>' + x.won + ' su ' + x.together + '</b>combo vinta quest\'anno' +
+            (x.together_prev ? ' (anno scorso ' + x.won_prev + ' su ' + x.together_prev + ')' : '') + '</div></div>' +
+            playerLine(a, b) + playerLine(b, a) + (warn ? '<div class="cp-warn">⚠ ' + warn + '</div>' : '') + '</article>';
+    }
+
+    function draw() {
+        const q = plain(search.value.trim()).split(/\s+/).filter(Boolean);
+        const list = pairs.filter(x => {
+            const hay = plain(x.players[0].player + ' ' + x.players[1].player + ' ' + x.team);
+            return x.swaps >= +swaps.value && q.every(w => hay.includes(w));
+        });
+        const by = {
+            swaps: (a, b) => b.swaps - a.swaps || b.swaps / b.together - a.swaps / a.together || b.prob - a.prob,
+            prob: (a, b) => b.prob - a.prob || b.swaps - a.swaps,
+            date: (a, b) => (a.next ? a.next.date : '9').localeCompare(b.next ? b.next.date : '9') || b.swaps - a.swaps
+        };
+        list.sort(by[sort.value]);
+        results.innerHTML = list.slice(0, LIMIT).map(card).join('');
+        const lost = missing.length ? ' Dati non disponibili ora per: ' + missing.join(', ') + '.' : '';
+        if (!list.length) say('Nessuna coppia con questi filtri.' + lost, 'warn');
+        else say((list.length > LIMIT ? 'Prime ' + LIMIT + ' coppie su ' + list.length : list.length === 1 ? '1 coppia' : list.length + ' coppie') + '.' + lost);
+    }
+
+    function load() {
+        const mine = ++request;
+        pairs = []; missing = []; results.innerHTML = '';
+        say(league.value === 'all' ? 'Caricamento di tutti i campionati, può servire qualche minuto…' : 'Caricamento…');
+        fetch('/api/coppie-cartellini/' + league.value).then(r => r.json()).then(d => {
+            if (mine !== request) return;
+            if (!d.success) return say('⚠ ' + (d.error || 'Errore sconosciuto'), 'error');
+            pairs = d.data; missing = d.missing || []; draw();
+        }).catch(() => { if (mine === request) say('⚠ Il server non risponde. Riprova tra poco.', 'error'); });
+    }
+
+    league.addEventListener('change', load);
+    [swaps, sort].forEach(e => e.addEventListener('change', () => pairs.length && draw()));
+    search.addEventListener('input', () => pairs.length && draw());
+    load();
+})();
+</script>
+{% endblock %}
