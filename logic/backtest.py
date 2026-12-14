@@ -4,7 +4,7 @@ Backtest: chiusura delle previsioni e misura del vantaggio del modello.
 - settle_pending(): collega ogni previsione aperta alla partita giocata
   (elenco football-data + cache dei dettagli) e registra risultato,
   marcatori e ammoniti.
-- build_report(): taratura per mercato (quando il modello dice 60%, succede
+- build_report(): resa simulata dei cartellini alle quote registrate, taratura per mercato (quando il modello dice 60%, succede
   davvero 6 volte su 10?), resa simulata delle value bet sul 1X2 / Over /
   GG con le quote di apertura, confronto con la quota di chiusura (CLV) e
   resa delle scommesse vere in "Le mie scommesse".
@@ -196,6 +196,29 @@ def _name_hit(name, actual_names):
     return False
 
 
+def _was_booked(player, booked):
+    """Nomi della stessa fonte: basta il confronto stretto. Il solo cognome no
+    (nell'Espanyol giocano insieme Marcos e Roberto Fernández)."""
+    from scraper.card_odds import _norm, _same_person
+    name = _norm(player)
+    return bool(name) and any(_same_person(name, _norm(b)) for b in booked)
+
+
+def _card_bets_summary(bets):
+    """Puntata di 1 alla quota media registrata: solo quote in verde e, per confronto, tutte."""
+    rows = []
+    for label, group in (("Quote in verde", [b for b in bets if b["green"]]), ("Tutte le quote", bets)):
+        if not group:
+            continue
+        n, won = len(group), sum(b["won"] for b in group)
+        profit = sum(b["odds"] - 1 if b["won"] else -1 for b in group)
+        rows.append({"label": label, "bets": n, "won": won,
+                     "expected": round(sum(b["prob"] for b in group) / 100, 1),
+                     "avg_odds": round(sum(b["odds"] for b in group) / n, 2),
+                     "profit": round(profit, 2), "roi": round(profit / n * 100, 1)})
+    return rows
+
+
 def _odds_by_time(conn, match_key, kickoff):
     """Quote di apertura e di chiusura (ultima prima del calcio d'inizio).
     Preferisce Pinnacle, il riferimento più affidabile per la chiusura."""
@@ -231,6 +254,7 @@ MARKETS = [
 
 def build_report():
     from db.database import _get_conn
+    from scraper.cards import CARD_MODEL
     conn = _get_conn()
     try:
         rows = conn.execute("""SELECT * FROM prediction_log
@@ -238,10 +262,12 @@ def build_report():
                                ORDER BY match_date""").fetchall()
         open_count = conn.execute("SELECT COUNT(*) FROM prediction_log WHERE settled_at IS NULL").fetchone()[0]
 
-        calib = {"1X2": [], "Over 2.5": [], "GG": [], "Cartellini": [], "Marcatori": []}
+        calib = {"1X2": [], "Over 2.5": [], "GG": [], "Cartellini": [], "Marcatori": [],
+                 "Cartellini, modello vecchio": []}
         value_bets = defaultdict(lambda: {"bets": 0, "won": 0, "staked": 0.0, "profit": 0.0,
                                           "clv_sum": 0.0, "clv_n": 0, "beat_close": 0})
         value_list = []
+        card_bets = []
         for r in rows:
             h, a = r["actual_home_goals"], r["actual_away_goals"]
             probs = {"1": r["model_home_win"], "X": r["model_draw"], "2": r["model_away_win"]}
@@ -256,8 +282,22 @@ def build_report():
             if r["card_picks_json"] and r["actual_cards"] is not None:
                 actual = json.loads(r["actual_cards"])
                 for p in json.loads(r["card_picks_json"]):
-                    if p.get("probability") is not None:
-                        calib["Cartellini"].append((float(p["probability"]), int(_name_hit(p.get("player"), actual))))
+                    if p.get("probability") is None:
+                        continue
+                    prob = float(p["probability"])
+                    if p.get("model") != CARD_MODEL:
+                        calib["Cartellini, modello vecchio"].append((prob, int(_name_hit(p.get("player"), actual))))
+                        continue
+                    if not p.get("starter"):
+                        continue
+                    won = _was_booked(p.get("player"), actual)
+                    calib["Cartellini"].append((prob, int(won)))
+                    odds = p.get("card_odds")
+                    if odds:
+                        card_bets.append({
+                            "match": f"{r['home_team']} - {r['away_team']}", "date": (r["match_date"] or "")[:10],
+                            "player": p["player"], "prob": prob, "odds": odds, "books": p.get("card_odds_books"),
+                            "green": prob / 100 * odds >= 1, "won": won})
             if r["scorer_picks_json"] and r["actual_scorers"] is not None:
                 actual = json.loads(r["actual_scorers"])
                 for p in json.loads(r["scorer_picks_json"]):
@@ -329,6 +369,8 @@ def build_report():
             "value_bets": list(reversed(value_list))[:100],
             "my_bets": my_bets,
             "value_threshold": VALUE_THRESHOLD,
+            "card_bets_summary": _card_bets_summary(card_bets),
+            "card_bets": list(reversed([b for b in card_bets if b["green"]]))[:100],
         }
     finally:
         conn.close()

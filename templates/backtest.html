@@ -74,6 +74,43 @@
   </div>
   {% endif %}
 
+  <h2 class="section-title">Cartellini: quanto avresti vinto</h2>
+  <p class="bt-note">1 unità su ogni titolare, alla quota media dei bookmaker inglesi salvata prima della partita.
+    «Quote in verde» sono quelle più alte della quota giusta, come nell'email. Snai può pagare diversamente.
+    Con meno di 300 giocate il risultato dipende soprattutto dalla fortuna.</p>
+  {% if r.card_bets_summary %}
+  <div class="bt-panel">
+    <table class="bt-table">
+      <tr><th>Giocate</th><th>Numero</th><th>Vinte</th><th>Attese</th><th>Quota media</th><th>Profitto</th><th>ROI</th></tr>
+      {% for v in r.card_bets_summary %}
+      <tr>
+        <td>{{ v.label }}</td><td>{{ v.bets }}</td><td>{{ v.won }}</td><td>{{ v.expected }}</td><td>{{ "%.2f" | format(v.avg_odds) }}</td>
+        <td class="{{ 'pos' if v.profit >= 0 else 'neg' }}">{{ "%+.2f" | format(v.profit) }}u</td>
+        <td class="{{ 'pos' if v.roi >= 0 else 'neg' }}">{{ "%+.1f" | format(v.roi) }}%</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% else %}
+  <p class="bt-note">Ancora nessuna quota registrata: compaiono il giorno dopo le prime partite con la nuova versione.</p>
+  {% endif %}
+  {% if r.card_bets %}
+  <details class="bt-panel" style="margin-top:1rem">
+    <summary>Ultime quote in verde ({{ r.card_bets | length }})</summary>
+    <div style="overflow-x:auto">
+    <table class="bt-table">
+      <tr><th>Giocatore</th><th>Partita</th><th>Data</th><th>Prob.</th><th>Quota</th><th>Esito</th></tr>
+      {% for b in r.card_bets %}
+      <tr>
+        <td>{{ b.player }}</td><td>{{ b.match }}</td><td>{{ b.date }}</td><td>{{ "%.0f" | format(b.prob) }}%</td>
+        <td>{{ "%.2f" | format(b.odds) }}</td><td class="{{ 'pos' if b.won else 'neg' }}">{{ "ammonito ✓" if b.won else "no ✗" }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    </div>
+  </details>
+  {% endif %}
+
   {% if r.value_summary %}
   <h2 class="section-title">Value bet simulate (1X2, Over/Under, GG/NG)</h2>
   <p class="bt-note">Puntata di 1 unità alla quota di apertura ogni volta che probabilità del modello × quota

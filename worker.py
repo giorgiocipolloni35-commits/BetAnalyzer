@@ -979,6 +979,9 @@ class BetAnalyzerWorker:
 
         try:
             from db.database import save_prediction_log
+            # Solo i titolari ufficiali entrano nel conto: chi non gioca viene rimborsato
+            for p in report["cards"]["home"] + report["cards"]["away"]:
+                p["starter"] = bool(report["official"])
             everyone = lambda key: sorted(report[key]["home"] + report[key]["away"], key=lambda p: -p["probability"])
             save_prediction_log(match_key=f"{home}_vs_{away}_{m_dict['match_date'][:10]}", home_team=home, away_team=away,
                                 league=m_dict["league"], match_date=m_dict["match_date"], cs_data=score_model or None,

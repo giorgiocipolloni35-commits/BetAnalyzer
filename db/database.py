@@ -252,17 +252,19 @@ def save_prediction_log(match_key: str, home_team: str, away_team: str,
         mot_h = cs_data.get("motivation_home")
         mot_a = cs_data.get("motivation_away")
 
-    # Trim scorer/card picks to top 10 with essential fields
-    def _slim_picks(picks, fields):
+    # Trim scorer/card picks to the essential fields
+    def _slim_picks(picks, fields, top=10):
         if not picks:
             return None
         slim = []
-        for p in picks[:10]:
+        for p in picks[:top]:
             slim.append({f: p.get(f) for f in fields if p.get(f) is not None})
         return json.dumps(slim, ensure_ascii=False)
 
     sc_json = _slim_picks(scorer_picks, ["player", "team", "probability", "goals", "avg_minutes"])
-    cd_json = _slim_picks(card_picks, ["player", "team", "probability", "yellows", "avg_minutes"])
+    # Cartellini: tutti i titolari, con la quota media letta prima della partita
+    cd_json = _slim_picks(card_picks, ["player", "team", "probability", "yellows", "avg_minutes",
+                                       "card_odds", "card_odds_books", "starter", "model"], top=22)
 
     try:
         conn.execute("""
