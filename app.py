@@ -3250,26 +3250,24 @@ def worker_page():
             try:
                 from scraper.sportmonks import SportmonksClient
                 sm_client = SportmonksClient(cache_minutes=CACHE_MINUTES)
-                raw_matches = sm_client.get_all_matches(league_keys=active_leagues)
+                # Qui le quote non si vedono: senza, la pagina si apre subito
+                raw_matches = sm_client.get_all_matches(league_keys=active_leagues, with_odds=False)
                 logger.info(f"Worker preview: FD {len(raw_matches)} match")
             except Exception as e:
                 logger.warning(f"Worker preview: FD fallito: {e}")
 
-        # 2. Fallback/arricchimento Odds API
-        if ODDS_API_KEY:
+        # 2. Odds API solo per i campionati rimasti senza partite: ogni chiamata
+        #    consuma la quota mensile condivisa con le altre pagine
+        from scraper.sportmonks import SOFASCORE_TOURNAMENTS
+        found_ids = {m.league_id for m in raw_matches}
+        missing_leagues = [lk for lk in active_leagues
+                           if str(SOFASCORE_TOURNAMENTS.get(lk)) not in found_ids]
+        if ODDS_API_KEY and missing_leagues:
             try:
                 from scraper.odds_api import OddsAPIClient
-                odds_client = OddsAPIClient(ODDS_API_KEY)
-                odds_matches = odds_client.get_all_matches(active_leagues)
-                if odds_matches:
-                    if raw_matches:
-                        from scraper.hybrid import merge_odds_into_matches
-                        merge_odds_into_matches(raw_matches, odds_matches)
-                    else:
-                        raw_matches = odds_matches
-                    logger.info(f"Worker preview: Odds API {len(odds_matches)} match merged")
-                else:
-                    logger.warning("Worker preview: Odds API quota esaurita")
+                odds_matches = OddsAPIClient(ODDS_API_KEY).get_all_matches(missing_leagues)
+                raw_matches.extend(odds_matches)
+                logger.info(f"Worker preview: Odds API {len(odds_matches)} match per {missing_leagues}")
             except Exception as e:
                 logger.warning(f"Worker preview: Odds API fallita: {e}")
 

@@ -13,6 +13,7 @@ Zero cambi nei caller (worker.py, app.py, analyzer.py).
 import logging
 import json
 import os
+import threading
 import time
 import requests
 from pathlib import Path
@@ -387,99 +388,141 @@ class SportmonksClient:
     # ─────────────────────────────────────────────
     # get_all_matches — Sofascore scheduled events + odds
     # ─────────────────────────────────────────────
-    def get_all_matches(self, league_keys: list[str] = None) -> list[Match]:
-        """Recupera fixture prossimi 7 giorni da Sofascore + quote."""
-        cache_file = self.cache_dir / "sportmonks_matches.json"
+    def get_all_matches(self, league_keys: list[str] = None, with_odds: bool = True) -> list[Match]:
+        """Partite dei prossimi 7 giorni (Sofascore + quote) dei soli campionati richiesti.
 
-        # Check cache
-        if cache_file.exists():
-            mtime = datetime.fromtimestamp(cache_file.stat().st_mtime)
-            if datetime.now() - mtime < timedelta(minutes=self.cache_minutes):
-                logger.info("Caricamento fixture da cache")
-                with open(cache_file, "r") as f:
-                    data = json.load(f)
-                if data:  # una cache vuota (Sofascore non rispondeva) non va riusata
-                    return [Match.from_dict(m) for m in data]
-
+        Ogni campionato ha la sua cache: con un unico file per tutti, dopo aver
+        aggiunto un campionato si rileggeva per mezz'ora l'elenco di quelli vecchi.
+        Con with_odds=False non scarica le quote (più veloce) e non scrive la cache.
+        """
         if not league_keys:
             logger.warning("Nessuna lega selezionata")
             return []
 
-        # Build set of target tournament IDs
-        target_tournaments = set()
-        for lk in league_keys:
+        matches = []
+        refreshed = False
+        for lk in dict.fromkeys(league_keys):
             tid = SOFASCORE_TOURNAMENTS.get(lk)
-            if tid:
-                target_tournaments.add(tid)
+            if not tid:
+                continue
+            cached, age = self._load_league_fixtures(lk)
+            if cached is not None and age < self.cache_minutes * 60:
+                matches.extend(cached)
+                continue
 
-        if not target_tournaments:
-            logger.warning("Nessun tournament Sofascore per le leghe selezionate")
-            return []
+            found = self._fetch_league_fixtures(tid)
+            if found is None:
+                # Sofascore non ha risposto: meglio l'elenco di qualche ora fa che niente
+                if cached is not None and age < 24 * 3600:
+                    logger.warning(f"Sofascore non risponde per {lk}: uso l'elenco salvato")
+                    matches.extend(cached)
+                continue
+            if with_odds:
+                self._add_sofascore_odds(found)
+                self._write_json(self.cache_dir / f"fixtures_{lk}.json",
+                                 {"ts": time.time(), "matches": [m.to_dict() for m in found]})
+                refreshed = True
+            matches.extend(found)
 
-        logger.info(f"Recupero fixture da Sofascore per {len(target_tournaments)} tornei (7 giorni)...")
+        if refreshed:
+            self._write_fixtures_union()
+        return matches
 
-        # Prossime partite di ogni campionato (l'endpoint "scheduled-events/{giorno}"
-        # di Sofascore non esiste più: risponde 404)
+    @staticmethod
+    def _write_json(path: Path, data):
+        """Scrittura atomica: web e worker condividono la cartella cache."""
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        with open(tmp, "w") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, path)
+
+    def _load_league_fixtures(self, league_key):
+        """(partite salvate, età in secondi) di un campionato, o (None, None)."""
+        try:
+            with open(self.cache_dir / f"fixtures_{league_key}.json") as f:
+                data = json.load(f)
+            return [Match.from_dict(m) for m in data["matches"]], time.time() - data["ts"]
+        except FileNotFoundError:
+            return None, None
+        except Exception as e:
+            logger.warning(f"Cache partite di {league_key} illeggibile: {e}")
+            return None, None
+
+    def _write_fixtures_union(self):
+        """Elenco unico di tutti i campionati, letto da dashboard e martingala."""
+        since = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        union = []
+        for lk in SOFASCORE_TOURNAMENTS:
+            cached, age = self._load_league_fixtures(lk)
+            if cached and age < 24 * 3600:
+                union.extend(m.to_dict() for m in cached if m.commence_time >= since)
+        self._write_json(self.cache_dir / "sportmonks_matches.json", union)
+
+    def _fetch_league_fixtures(self, tid) -> list[Match] | None:
+        """Prossime partite (7 giorni) di un torneo; None se Sofascore non risponde."""
+        # L'endpoint "scheduled-events/{giorno}" di Sofascore non esiste più: risponde 404
         from scraper.sofascore_details import current_season_id
+        try:
+            season_id = current_season_id(tid)
+        except Exception as e:
+            logger.warning(f"Sofascore: stagione non disponibile per torneo {tid}: {e}")
+            return None
+        if not season_id:
+            return None
+
         matches = []
         seen_ids = set()
         horizon = time.time() + 7 * 86400
+        for page in range(3):
+            data = self._ss_get(f"/unique-tournament/{tid}/season/{season_id}/events/next/{page}")
+            if not data:
+                if page == 0:
+                    return None
+                break
+            events = data.get("events", [])
+            for e in events:
+                eid = e.get("id")
+                if eid in seen_ids:
+                    continue
+                seen_ids.add(eid)
 
-        for tid in target_tournaments:
-            try:
-                season_id = current_season_id(tid)
-            except Exception as e:
-                logger.warning(f"Sofascore: stagione non disponibile per torneo {tid}: {e}")
-                continue
-            if not season_id:
-                continue
-            for page in range(3):
-                data = self._ss_get(f"/unique-tournament/{tid}/season/{season_id}/events/next/{page}")
-                if not data:
-                    break
-                events = data.get("events", [])
-                for e in events:
-                    eid = e.get("id")
-                    if eid in seen_ids:
-                        continue
-                    seen_ids.add(eid)
+                status = e.get("status", {}).get("type", "")
+                if status not in ("notstarted", "inprogress"):
+                    continue
+                ts = e.get("startTimestamp", 0)
+                if ts > horizon:
+                    continue
 
-                    status = e.get("status", {}).get("type", "")
-                    if status not in ("notstarted", "inprogress"):
-                        continue
-                    ts = e.get("startTimestamp", 0)
-                    if ts > horizon:
-                        continue
+                home_team = e.get("homeTeam", {})
+                away_team = e.get("awayTeam", {})
+                tournament = e.get("tournament", {})
+                season = e.get("season", {})
+                try:
+                    commence = datetime.utcfromtimestamp(ts).strftime("%Y-%m-%dT%H:%M:%SZ")
+                except (OSError, ValueError):
+                    commence = ""
 
-                    home_team = e.get("homeTeam", {})
-                    away_team = e.get("awayTeam", {})
-                    tournament = e.get("tournament", {})
-                    season = e.get("season", {})
-                    try:
-                        commence = datetime.utcfromtimestamp(ts).strftime("%Y-%m-%dT%H:%M:%SZ")
-                    except (OSError, ValueError):
-                        commence = ""
+                matches.append(Match(
+                    id=f"ss_{eid}",
+                    league=tournament.get("name", ""),
+                    league_id=str(tid),
+                    season_id=str(season.get("id", "")),
+                    home_team=home_team.get("name", "?"),
+                    away_team=away_team.get("name", "?"),
+                    commence_time=commence,
+                    home_id=str(home_team.get("id", "")),
+                    away_id=str(away_team.get("id", "")),
+                    matchday=e.get("roundInfo", {}).get("round"),
+                ))
+            # Le pagine sono in ordine di data: se l'ultima è già oltre 7 giorni basta così
+            if not data.get("hasNextPage") or not events or (events[-1].get("startTimestamp") or 0) > horizon:
+                break
+            time.sleep(0.5)
 
-                    matches.append(Match(
-                        id=f"ss_{eid}",
-                        league=tournament.get("name", ""),
-                        league_id=str(tid),
-                        season_id=str(season.get("id", "")),
-                        home_team=home_team.get("name", "?"),
-                        away_team=away_team.get("name", "?"),
-                        commence_time=commence,
-                        home_id=str(home_team.get("id", "")),
-                        away_id=str(away_team.get("id", "")),
-                        matchday=e.get("roundInfo", {}).get("round"),
-                    ))
-                # Le pagine sono in ordine di data: se l'ultima è già oltre 7 giorni basta così
-                if not data.get("hasNextPage") or not events or (events[-1].get("startTimestamp") or 0) > horizon:
-                    break
-                time.sleep(0.5)
+        logger.info(f"Trovati {len(matches)} fixture da Sofascore per torneo {tid}")
+        return matches
 
-        logger.info(f"Trovati {len(matches)} fixture da Sofascore, recupero quote...")
-
-        # Fetch odds for each match
+    def _add_sofascore_odds(self, matches: list[Match]):
         odds_count = 0
         for i, match in enumerate(matches):
             try:
@@ -496,13 +539,6 @@ class SportmonksClient:
                 time.sleep(1)
 
         logger.info(f"Quote recuperate per {odds_count}/{len(matches)} partite")
-
-        # Save cache (solo se ci sono partite: un elenco vuoto di solito è un errore)
-        if matches:
-            with open(cache_file, "w") as f:
-                json.dump([m.to_dict() for m in matches], f, indent=2)
-
-        return matches
 
     # ─────────────────────────────────────────────
     # get_standings — FD standings

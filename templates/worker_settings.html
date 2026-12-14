@@ -38,6 +38,7 @@
                             </div>
                         </div>
 
+                <p id="unsaved-hint" style="display:none; color:#f59e0b; margin:0;">Hai cambiato i campionati: premi «Salva Impostazioni» per vedere le partite e attivare gli avvisi.</p>
                 <div class="d-flex gap-2">
                     <button type="submit" class="btn-primary-glow" style="flex: 1;">
                         <i class="fas fa-save"></i> Salva Impostazioni
@@ -479,6 +480,7 @@ document.getElementById('test-worker').addEventListener('click', async () => {
     // Toggle active class on league items
     document.querySelectorAll('.league-item input').forEach(input => {
         input.addEventListener('change', function() {
+            document.getElementById('unsaved-hint').style.display = 'block';
             if(this.checked) {
                 this.parentElement.classList.add('active');
             } else {
