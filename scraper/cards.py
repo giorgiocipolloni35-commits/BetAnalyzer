@@ -71,7 +71,7 @@ class CardAnalyzer:
         self.pa = PenaltyAnalyzer(api_key)
         self._tm_positions = _load_tm_positions()
 
-    def analyze_league(self, league_key: str) -> dict:
+    def analyze_league(self, league_key: str, top: int = 14) -> dict:
         code = LEAGUE_CODES.get(league_key)
         if not code:
             raise ValueError(f"Unknown league: {league_key}")
@@ -535,7 +535,7 @@ class CardAnalyzer:
                 "referee_multiplier": round(ref_multiplier, 2),
                 "league_avg_cards_pm": round(league_avg_cards_pm, 1),
                 "underdog_team": underdog_team,
-                "top_picks": picks[:14],
+                "top_picks": picks[:top],
             })
 
         match_results.sort(key=lambda x: x.get("utcDate") or "")

@@ -34,6 +34,9 @@ LEAGUE_DISPLAY_NAMES = {
     "brazil_serie_a": "Brasileirao",
 }
 
+# Indirizzo del sito per i pulsanti dell'email
+SITE_URL = os.getenv("SITE_URL", "http://ze17ld2j4oy8jnlgqsb34428.91.134.141.134.sslip.io")
+
 
 class BetAnalyzerWorker:
     """Worker autonomo per monitoraggio formazioni e invio alert.
@@ -713,154 +716,6 @@ class BetAnalyzerWorker:
         conn.commit()
         conn.close()
 
-    @staticmethod
-    def _normalize_name(name):
-        """Normalizza nome: rimuove accenti, trattini, spazi extra."""
-        import unicodedata
-        # Decomponi accenti (é → e + combining accent) e rimuovi combining chars
-        nfkd = unicodedata.normalize('NFKD', name)
-        ascii_name = ''.join(c for c in nfkd if not unicodedata.combining(c))
-        # Minuscolo, rimuovi trattini/apostrofi, normalizza spazi
-        return ascii_name.lower().replace("-", " ").replace("'", "").replace("'", "").strip()
-
-    def _format_scorer_pick(self, p, detail=True):
-        """Format a scorer pick with stats aligned to the web page."""
-        name = p['player']
-        team = p['team']
-        prob = p['probability']
-        goals = p.get('goals', 0)
-        matches = p.get('matches', 0)
-        gpm = p.get('goals_per_match', 0)
-
-        # Flags
-        flags = []
-        if p.get("is_penalty_taker"):
-            flags.append("RIGORISTA")
-        elif p.get("penalty_goals", 0) >= 1:
-            flags.append("rig.riserva")
-        if p.get("position", "") in ("Centre-Back", "Defence", "Left-Back", "Right-Back"):
-            flags.append("DIF")
-        flag_str = f" [{', '.join(flags)}]" if flags else ""
-
-        # Base: nome, squadra, probabilità, gol
-        line = f"{name} ({team}): {prob}% | {goals}g in {matches}pg ({gpm}/g)"
-
-        if detail:
-            # Stats avanzate (come la pagina web)
-            stat_parts = []
-            spg = p.get("shots_per_game")
-            if spg: stat_parts.append(f"Tiri:{spg}/g")
-            sot = p.get("shots_on_target_pct")
-            if sot: stat_parts.append(f"Prec:{sot}%")
-            ast = p.get("assists_total")
-            if ast: stat_parts.append(f"{ast}ass")
-            fd = p.get("fouls_drawn_per_game")
-            if fd: stat_parts.append(f"FalliSub:{fd}/g")
-            kp = p.get("key_passes_per_game")
-            if kp: stat_parts.append(f"KeyPass:{kp}/g")
-            dr = p.get("dribbles_per_game")
-            if dr: stat_parts.append(f"Dribbling:{dr}/g")
-            drought = p.get("drought", 0)
-            if drought is not None:
-                stat_parts.append(f"Astinenza:{drought}gg")
-            if stat_parts:
-                line += f" | {', '.join(stat_parts)}"
-
-        line += flag_str
-        return line
-
-    def _format_card_pick(self, p, detail=True):
-        """Format a card pick with stats aligned to the web page."""
-        name = p['player']
-        team = p['team']
-        prob = p['probability']
-        yellows = p.get('yellows', 0)
-        matches = p.get('matches', 0)
-        ypm = p.get('yellows_per_match', 0)
-
-        # Flags
-        flags = []
-        if p.get("diffidato"):
-            flags.append("DIFFIDATO")
-        pos = p.get("position", "")
-        if pos:
-            flags.append(pos)
-        flag_str = f" [{', '.join(flags)}]" if flags else ""
-
-        # Base
-        line = f"{name} ({team}): {prob}% | {yellows}amm in {matches}pg ({ypm}/g)"
-
-        if detail:
-            stat_parts = []
-            fpg = p.get("fouls_per_game")
-            if fpg: stat_parts.append(f"FalliComm:{fpg}/g")
-            tpg = p.get("tackles_per_game")
-            if tpg: stat_parts.append(f"Contrasti:{tpg}/g")
-            ipg = p.get("interceptions_per_game")
-            if ipg: stat_parts.append(f"Intercetti:{ipg}/g")
-            fdpg = p.get("fouls_drawn_per_game")
-            if fdpg: stat_parts.append(f"FalliSub:{fdpg}/g")
-            dapg = p.get("dribbles_att_per_game")
-            if dapg: stat_parts.append(f"Dribbling:{dapg}/g")
-            apg = p.get("aerials_per_game")
-            if apg: stat_parts.append(f"Aerei:{apg}/g")
-            # NEW: avg card minute, H2H, recent form, reds
-            acm = p.get("avg_card_minute")
-            if acm: stat_parts.append(f"MinMedio:{acm}'")
-            h2h_y = p.get("h2h_yellows", 0)
-            h2h_m = p.get("h2h_matches", 0)
-            if h2h_m >= 2: stat_parts.append(f"H2H:{h2h_y}amm/{h2h_m}pg")
-            ref_y = p.get("ref_yellows", 0)
-            ref_m = p.get("ref_matches", 0)
-            if ref_m >= 2: stat_parts.append(f"Arb:{ref_y}amm/{ref_m}pg")
-            rfr = p.get("recent_form_ratio", 1.0)
-            if rfr > 1.3: stat_parts.append("🔥trend")
-            elif rfr < 0.5 and p.get("yellows", 0) > 0: stat_parts.append("❄️trend")
-            reds = p.get("reds_season", 0)
-            if reds > 0: stat_parts.append(f"{reds}🟥")
-            if stat_parts:
-                line += f" | {', '.join(stat_parts)}"
-
-        line += flag_str
-        return line
-
-    def _fuzzy_match(self, name1, name2):
-        """Fuzzy match two player names (containment or last-name match).
-        Gestisce diacritici (Smolčić/Smolcic), trattini (Marc-Oliver/Marc Oliver),
-        spazi (Delprato/Del Prato) e accenti (Máximo/Maximo)."""
-        n1 = self._normalize_name(name1)
-        n2 = self._normalize_name(name2)
-        # Exact dopo normalizzazione
-        if n1 == n2:
-            return True
-        # Containment
-        if n1 in n2 or n2 in n1:
-            return True
-        # Senza spazi (Delprato == Del Prato)
-        if n1.replace(" ", "") == n2.replace(" ", ""):
-            return True
-        # Last name match (cognome > 3 chars)
-        parts1, parts2 = n1.split(), n2.split()
-        if parts1 and parts2 and parts1[-1] == parts2[-1] and len(parts1[-1]) > 3:
-            return True
-        return False
-
-    @staticmethod
-    def _position_sort_key(position):
-        """Sort key: Goalkeeper=0, Defence=1, Midfield=2, Offence=3."""
-        pos = (position or "").lower()
-        if pos in ["goalkeeper"]:
-            return 0
-        elif pos in ["defence", "defender", "centre-back", "left-back", "right-back"]:
-            return 1
-        elif pos in ["midfield", "midfielder", "central midfield", "defensive midfield",
-                      "attacking midfield", "left midfield", "right midfield"]:
-            return 2
-        elif pos in ["offence", "attacker", "centre-forward", "second striker",
-                      "left winger", "right winger"]:
-            return 3
-        return 2  # default: midfield
-
     def _load_sportmonks_stats(self, team_name):
         """Load all player stats+ratings from Sportmonks DB for a team."""
         try:
@@ -902,897 +757,243 @@ class BetAnalyzerWorker:
             logger.warning(f"Errore caricamento stats Sportmonks per {team_name}: {e}")
             return {}
 
-    def _find_sm_data(self, player_name, sm_data):
-        """Find Sportmonks data for a player by fuzzy name match."""
-        name_lower = player_name.lower()
-        # Exact match first
-        if name_lower in sm_data:
-            return sm_data[name_lower]
-        # Fuzzy match
-        for sm_name, data in sm_data.items():
-            if self._fuzzy_match(player_name, sm_name):
-                return data
-        return None
+    def _rating_of(self, team_name):
+        """Funzione nome → voto medio di Sofascore (1-10), per i giocatori di una squadra."""
+        from logic.match_report import find_player
+        people = [{"name": n, "rating": d["rating"]} for n, d in self._load_sportmonks_stats(team_name).items()]
 
-    def _build_player_profile(self, player_data, scorer_picks, card_picks, sm_data=None, team_goals=0):
-        """Build a compact profile string for a single lineup player."""
-        name = player_data.get("name", "?")
-        pos = player_data.get("position", "?")
-        goals = player_data.get("goals", 0)
-        assists = player_data.get("assists", 0)
-        yellows = player_data.get("yellow_cards", 0)
-        reds = player_data.get("red_cards", 0)
-        apps = player_data.get("appearances", 0)
-        impact = player_data.get("impact_drop", 0)
-        wr_with = player_data.get("win_rate_with", 0)
-        wr_without = player_data.get("win_rate_without", 0)
-        status = player_data.get("status")
-        status_detail = player_data.get("status_detail", "")
+        def rating(name):
+            p = find_player(name, people)
+            return round(p["rating"] / 10, 1) if p and p["rating"] else None
+        return rating
 
-        # Sportmonks advanced stats + rating
-        sm = self._find_sm_data(name, sm_data) if sm_data else None
-        rating = sm["rating"] if sm else 0
-        player_data["_rating"] = rating  # Store for avg calculation
+    def _collect_report(self, m_dict):
+        """Tutti i dati della partita per l'email. Se una fonte non risponde manca solo la sua parte."""
+        from logic import match_report as mr
+        from scraper.penalties import LEAGUE_CODES
+        from scraper.sportmonks import fd_team_id
+        home, away, league_key = m_dict["home"], m_dict["away"], m_dict["league_key"]
+        fd_key = os.getenv("FOOTBALL_DATA_API_KEY")
+        code = LEAGUE_CODES.get(league_key)
 
-        goal_prob, card_prob, diffidato = None, None, False
-        for sp in scorer_picks:
-            if self._fuzzy_match(sp.get("player", ""), name):
-                goal_prob = sp.get("probability")
-                break
-        for cp in card_picks:
-            if self._fuzzy_match(cp.get("player", ""), name):
-                card_prob = cp.get("probability")
-                diffidato = cp.get("diffidato", False)
-                break
+        def part(label, fn, default=None):
+            try:
+                result = fn()
+                return default if result is None else result
+            except Exception as e:
+                logger.warning(f"Email {home}-{away}, {label} non disponibile: {e}")
+                return default
 
-        # Rating badge
-        parts = [f"  - {name} ({pos})"]
-        if rating > 0:
-            parts.append(f" [VOTO: {rating}]")
+        official = self._get_sofascore_lineups(home, away, league_key, m_dict.get("kickoff_utc")) or {}
+        starters = {s: official.get(s) or [] for s in ("home", "away")}
+        bench = {s: official.get(f"{s}_bench") or [] for s in ("home", "away")}
+        is_official = bool(starters["home"] and starters["away"])
+        if not is_official:
+            starters = bench = {"home": [], "away": []}
 
-        # Season stats (FD.org)
-        stats_parts = []
-        if apps > 0: stats_parts.append(f"{apps} pres")
-        if goals > 0: stats_parts.append(f"{goals} gol")
-        if assists > 0: stats_parts.append(f"{assists} ass")
-        if yellows > 0: stats_parts.append(f"{yellows} amm")
-        if reds > 0: stats_parts.append(f"{reds} esp")
-        if stats_parts:
-            parts.append(f" | Stagione: {', '.join(stats_parts)}")
+        standings = part("classifica", lambda: self.pa._get_standings(code), []) if code else []
+        teams = {s["team_id"]: {"name": s["name"]} for s in standings if s.get("team_id")}
+        ids = {"home": fd_team_id(home, teams), "away": fd_team_id(away, teams)}
+        ids = {s: int(i) if i else None for s, i in ids.items()}
+        if not (ids["home"] and ids["away"]):
+            logger.warning(f"Squadre non riconosciute: {home}={ids['home']}, {away}={ids['away']}")
 
-        # Partecipazione gol: (gol + assist) / gol_squadra × 100
-        if team_goals > 0 and (goals + assists) > 0:
-            goal_inv = round((goals + assists) / team_goals * 100)
-            parts.append(f" | PartGol:{goal_inv}%")
+        def this_match(matches):
+            """La partita fra queste due squadre nell'elenco di un analizzatore."""
+            for m in matches or []:
+                if "home_id" in m:
+                    if (m["home_id"], m["away_id"]) == (ids["home"], ids["away"]):
+                        return m
+                elif (fd_team_id(m.get("home_team", ""), teams) == str(ids["home"])
+                      and fd_team_id(m.get("away_team", ""), teams) == str(ids["away"])):
+                    return m
+            return {}
 
-        # Advanced stats (Sportmonks DB)
-        if sm:
-            s = sm["stats"]
-            adv_parts = []
-            a = s.get("appearances", 0) or 1
-            shots = s.get("shots_on_target", 0)
-            if shots > 0: adv_parts.append(f"Tiri:{shots}({round(shots/a,1)}/g)")
-            kp = s.get("key_passes", 0)
-            if kp > 0: adv_parts.append(f"KeyPass:{kp}")
-            dr = s.get("dribbles_success", 0)
-            if dr > 0: adv_parts.append(f"Dribbling:{dr}")
-            fc = s.get("fouls_committed", 0)
-            if fc > 0: adv_parts.append(f"FalliComm:{fc}({round(fc/a,1)}/g)")
-            fd = s.get("fouls_drawn", 0)
-            if fd > 0: adv_parts.append(f"FalliSub:{fd}({round(fd/a,1)}/g)")
-            tk = s.get("tackles", 0)
-            inter = s.get("interceptions", 0)
-            if tk + inter > 0: adv_parts.append(f"Recuperi:{tk+inter}")
-            ae = s.get("aerials_won", 0)
-            if ae > 0: adv_parts.append(f"Aerei:{ae}")
-            bc = s.get("big_chances_created", 0)
-            if bc > 0: adv_parts.append(f"BigChance:{bc}")
-            pa_pct = s.get("accurate_passes_pct", 0)
-            if pa_pct > 0: adv_parts.append(f"PassAcc:{pa_pct}%")
-            if adv_parts:
-                parts.append(f" | Stats: {', '.join(adv_parts)}")
+        known = bool(ids["home"] and ids["away"])
 
-        if impact != 0:
-            parts.append(f" | Impatto: {'+' if impact > 0 else ''}{impact}% (WR con:{wr_with}% senza:{wr_without}%)")
-        if goal_prob:
-            parts.append(f" | Prob.GOL: {goal_prob}%")
-        if card_prob:
-            parts.append(f" | Prob.AMMON: {card_prob}%")
-        if diffidato:
-            parts.append(" | DIFFIDATO")
-        if status == "Injured":
-            parts.append(f" | INFORTUNATO: {status_detail}")
-        elif status == "Suspended":
-            parts.append(f" | SQUALIFICATO: {status_detail}")
-        return "".join(parts)
+        def analyzer(label, make):
+            return part(label, lambda: this_match(make().get("matches")), {}) if known else {}
+
+        from scraper.cards import CardAnalyzer
+        from scraper.scorers import ScorerAnalyzer
+        from scraper.correct_score import CorrectScoreAnalyzer
+        from scraper.halftime import HalfTimeAnalyzer
+        cards = analyzer("cartellini", lambda: CardAnalyzer(fd_key).analyze_league(league_key, top=60))
+        scorers = analyzer("marcatori", lambda: ScorerAnalyzer(fd_key).analyze_league(league_key, top=60))
+        score_model = analyzer("risultato", lambda: CorrectScoreAnalyzer(fd_key).analyze_league(league_key))
+        halves = analyzer("primo tempo", lambda: HalfTimeAnalyzer(fd_key).analyze_league(league_key))
+        if cards:
+            from scraper.card_odds import add_card_odds
+            part("quote cartellini", lambda: add_card_odds([cards], league_key, os.getenv("ODDS_API_KEY", "")))
+
+        # Rose, numeri di squadra
+        from logic.roster import RosterManager
+        rm = RosterManager(fd_key)
+        squad, stats, betting = {}, {}, {}
+        for side in ("home", "away"):
+            tid = ids[side]
+            squad[side], stats[side], _ = part("rosa", lambda: rm.get_roster_with_stats(tid, code, league_key),
+                                               ([], {}, {})) if tid else ([], {}, {})
+            betting[side] = part("numeri di squadra", lambda: rm.get_team_betting_stats(tid, code), {}) if tid else {}
+
+        def absent(side):
+            return mr.absent_rows(squad[side], starters[side] + bench[side])
+
+        def picks(source, side):
+            mine = [p for p in source.get("top_picks", []) if p.get("team_id") == ids[side]]
+            return mr.side_picks(mine, starters[side], absent(side))
+
+        card_picks = {s: picks(cards, s) for s in ("home", "away")}
+        goal_picks = {s: picks(scorers, s) for s in ("home", "away")}
+
+        def lineup(side):
+            people = starters[side] or sorted(
+                (p for p in squad[side] if p.get("status") not in ("Gone", "Injured", "Suspended")),
+                key=lambda p: -p.get("appearances", 0))[:11]
+            return mr.lineup_rows(people, squad[side], card_picks[side], goal_picks[side],
+                                  self._rating_of(home if side == "home" else away))
+
+        def pairs():
+            from logic.card_pairs import build_pairs
+            current = self.pa.current_season_ids(code)
+            if not current:
+                return []
+            return mr.match_pairs(build_pairs(self.pa._load_cache(code), current), {
+                ids[s]: {"name": n, "starters": starters[s], "bench": bench[s]}
+                for s, n in (("home", home), ("away", away))})
+
+        def half_rows():
+            a = halves.get("analysis") or {}
+            top = sorted((a.get("htft_distribution") or {}).items(), key=lambda x: -x[1])[:3]
+            rows = [(f"Primo tempo / finale {label}", f"{pct:.0f}%") for label, pct in top]
+            for label, key in (("Gol di entrambe nel primo tempo", "gg_ht_pct"),
+                               ("Gol di entrambe nel secondo tempo", "gg_st_pct")):
+                if a.get(key) is not None:
+                    rows.append((label, f"{a[key]:.0f}%"))
+            return rows
+
+        from zoneinfo import ZoneInfo
+        kickoff = datetime.fromisoformat(m_dict["match_date"].replace("Z", "+00:00"))
+        report = {
+            "home": home, "away": away, "league": m_dict["league"], "official": is_official,
+            "date": kickoff.astimezone(ZoneInfo("Europe/Rome")).strftime("%d/%m %H:%M"),
+            "formations": official.get("formation") or {},
+            "referee": {"name": cards.get("referee"), "matches": cards.get("referee_matches"),
+                        "cards_pm": cards.get("referee_cards_pm"), "league_avg": cards.get("league_avg_cards_pm")},
+            "cards": card_picks, "scorers": goal_picks,
+            "pairs": part("coppie", pairs, []) if known else [],
+            "markets": part("mercati", lambda: mr.market_rows(score_model.get("aggregates") or {}, m_dict.get("odds")), []),
+            "scores": [s["score"] for s in (score_model.get("top_scores") or [])[:3]],
+            "halves": part("primo tempo", half_rows, []),
+            "lineups": {s: part("formazione", lambda: lineup(s), []) for s in ("home", "away")},
+            "absent": {s: part("assenti", lambda: absent(s), []) for s in ("home", "away")},
+        }
+        report["notes"] = self._report_notes(m_dict, ids, stats, betting, part)
+        return report, score_model
+
+    def _report_notes(self, m_dict, ids, stats, betting, part):
+        """Righe brevi: numeri di squadra, precedenti, riposo, meteo, quote che si muovono."""
+        from logic.match_report import count
+        home, away = m_dict["home"], m_dict["away"]
+        notes = []
+        for side, name, where in (("home", home, "in casa"), ("away", away, "in trasferta")):
+            s, b = stats[side] or {}, betting[side] or {}
+            if not s.get("matches_played"):
+                continue
+            text = (f"{name}: {count(s['wins'], 'vittoria', 'vittorie')}, {count(s['draws'], 'pareggio', 'pareggi')}, "
+                    f"{count(s['losses'], 'sconfitta', 'sconfitte')}; "
+                    f"{s['goals_for']} gol fatti e {s['goals_against']} subiti")
+            split = b.get(side)
+            if split and split.get("matches"):
+                text += (f". In {split['matches']} gare {where}: Over 2,5 {split['over25_pct']:.0f}%, "
+                         f"GG {split['btts_pct']:.0f}%")
+            notes.append(text)
+
+        def h2h():
+            games = self.sm.get_head_to_head(str(ids["home"]), str(ids["away"]), limit=4)
+            return "Precedenti in archivio: " + ", ".join(f"{g['home']} {g['score']} {g['away']}" for g in games) if games else ""
+
+        def rest():
+            from scraper.fatigue import analyze_fatigue
+            f = analyze_fatigue(home_team_id=ids["home"], away_team_id=ids["away"], match_date=m_dict["match_date"],
+                                api_key=os.getenv("FOOTBALL_DATA_API_KEY"), home_name=home, away_name=away)
+            days = [(n, (f.get(s) or {}).get("rest_days")) for s, n in (("home", home), ("away", away))]
+            return "Giorni di riposo: " + ", ".join(f"{n} {d}" for n, d in days) if all(d is not None for _, d in days) else ""
+
+        def weather():
+            from logic.weather import get_venue_coords, get_weather_forecast, analyze_weather_impact
+            venue = get_venue_coords(self.sm, str(ids["home"]))
+            raw = get_weather_forecast(venue["lat"], venue["lon"], m_dict.get("kickoff_utc")) if venue else None
+            w = analyze_weather_impact(raw, venue) if raw else {}
+            return " · ".join(w["alerts"]) if w.get("severity") not in (None, "none", "low") else ""
+
+        def odds_move():
+            from db.database import get_line_movement
+            lm = get_line_movement(f"{home}_vs_{away}_{m_dict['match_date'][:10]}") or {}
+            if lm.get("snapshots", 0) < 2:
+                return ""
+            moved = [f"{label} da {lm['opening'][k]:.2f} a {lm['current'][k]:.2f}" for label, k in
+                     (("1", "home"), ("X", "draw"), ("2", "away")) if abs(lm["movement"].get(k) or 0) >= 0.10]
+            return ("Quote che si sono mosse: " + ", ".join(moved)).replace(".", ",") if moved else ""
+
+        if ids["home"] and ids["away"]:
+            notes += [part("precedenti", h2h, ""), part("riposo", rest, ""), part("meteo", weather, "")]
+        notes.append(part("movimento quote", odds_move, ""))
+        return [n for n in notes if n]
+
+    def _ai_comment(self, report):
+        """Poche righe di commento; stringa vuota se l'AI non risponde."""
+        from logic import match_report as mr
+        prompt = mr.comment_prompt(report)
+        model = os.getenv("AI_MODEL", "anthropic/claude-3.5-sonnet")
+        try:
+            client = OpenAI(api_key=os.getenv("OPENROUTER_API_KEY"), base_url="https://openrouter.ai/api/v1", timeout=60)
+            resp = client.chat.completions.create(model=model, max_tokens=500, messages=[
+                {"role": "system", "content": "Sei un giornalista sportivo prudente: scrivi solo ciò che i dati dicono."},
+                {"role": "user", "content": prompt}])
+            return mr.clean_comment(resp.choices[0].message.content, mr.to_text(report)), prompt, model
+        except Exception as e:
+            logger.error(f"❌ Commento AI non disponibile: {e}")
+            return "", prompt, model
 
     def trigger_ai_analysis(self, m_dict):
-        home, away, league_name, league_key = m_dict["home"], m_dict["away"], m_dict["league"], m_dict["league_key"]
-        rome_tz = pytz.timezone('Europe/Rome')
-        context_parts = []
-        official_lineups = None
-
-        try:
-            # 1. Recupero Lineups ufficiali da Sportmonks
-            sm_matches = []
-            try:
-                sm_matches = self.sm.get_all_matches(league_keys=[league_key])
-            except: pass
-            target_m = next((m for m in sm_matches if (home.lower() in m.home_team.lower() or m.home_team.lower() in home.lower()) and (away.lower() in m.away_team.lower() or m.away_team.lower() in away.lower())), None)
-            if target_m:
-                try:
-                    lineups_data = self.sm.get_official_lineups(target_m.id)
-                    if lineups_data.get("home") and lineups_data.get("away"):
-                        official_lineups = lineups_data
-                except: pass
-            if not official_lineups:
-                # Stesse formazioni ufficiali che il ciclo ha appena trovato su Sofascore
-                official_lineups = self._get_sofascore_lineups(home, away, league_key, m_dict.get("kickoff_utc"))
-
-            # 2. Dati completi: Roster, Stats squadra, Marcatori, Cartellini, Assenze
-            codes = {"italy_serie_a": "SA", "england_premier_league": "PL", "spain_la_liga": "PD", "germany_bundesliga": "BL1", "france_ligue_1": "FL1", "netherlands_eredivisie": "DED", "champions_league": "CL", "england_championship": "ELC", "portugal_primeira_liga": "PPL", "denmark_superliga": "DSU", "scotland_premiership": "SPL", "brazil_serie_a": "BSA"}
-            l_code = codes.get(league_key, "SA")
-            standings = self.pa._get_standings(l_code)
-            def clean_n(n):
-                return n.lower().replace("club ", "").replace("ca ", "").replace("cf ", "").replace("de ", "").replace("fc ", "").strip()
-            h_id = next((s["team_id"] for s in standings if clean_n(home) in clean_n(s["name"]) or clean_n(s["name"]) in clean_n(home)), None)
-            a_id = next((s["team_id"] for s in standings if clean_n(away) in clean_n(s["name"]) or clean_n(s["name"]) in clean_n(away)), None)
-
-            if h_id and a_id:
-                logger.info(f"Team IDs: {home}={h_id}, {away}={a_id}")
-                from logic.roster import RosterManager
-                rm = RosterManager(os.getenv("FOOTBALL_DATA_API_KEY"))
-                h_players, h_team_stats, h_leaders = rm.get_roster_with_stats(h_id, l_code, league_key)
-                a_players, a_team_stats, a_leaders = rm.get_roster_with_stats(a_id, l_code, league_key)
-
-                # Betting stats per squadra (Over/Under, GG, Ribaltoni)
-                h_betting = rm.get_team_betting_stats(h_id, l_code)
-                a_betting = rm.get_team_betting_stats(a_id, l_code)
-
-                # Marcatori & Cartellini probabilita'
-                from scraper.scorers import ScorerAnalyzer
-                from scraper.cards import CardAnalyzer
-                sa_inst = ScorerAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY"))
-                ca_inst = CardAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY"))
-                s_data = sa_inst.analyze_league(league_key)
-                c_data = ca_inst.analyze_league(league_key)
-                m_s = next((m for m in s_data.get("matches", []) if m["home_id"] == h_id and m["away_id"] == a_id), None)
-                m_c = next((m for m in c_data.get("matches", []) if m["home_id"] == h_id and m["away_id"] == a_id), None)
-                scorer_picks = [p for p in (m_s or {}).get("top_picks", []) if p.get("position", "").lower() not in ["goalkeeper", "portiere", "gk"]]
-                card_picks = [p for p in (m_c or {}).get("top_picks", []) if p.get("position", "").lower() not in ["goalkeeper", "portiere", "gk"]]
-
-                # === ARBITRO ===
-                if m_c:
-                    ref_name = m_c.get("referee")
-                    ref_cpm = m_c.get("referee_cards_pm")
-                    ref_mult = m_c.get("referee_multiplier", 1.0)
-                    ref_matches = m_c.get("referee_matches", 0)
-                    avg_cpm = m_c.get("league_avg_cards_pm")
-                    if ref_name:
-                        ref_tendency = "SEVERO" if ref_mult > 1.15 else ("PERMISSIVO" if ref_mult < 0.85 else "NELLA MEDIA")
-                        ref_line = f"ARBITRO: {ref_name} | {ref_matches} partite"
-                        ref_line += f" | Cartellini: {ref_cpm}/gara (media lega: {avg_cpm}) → {ref_tendency} (x{ref_mult})"
-                        # Aggiungi dati rigori dall'analisi marcatori (se disponibili)
-                        if m_s and m_s.get("has_referee") and m_s.get("referee_penalties_pm") is not None:
-                            ref_ppm = m_s["referee_penalties_pm"]
-                            ref_pen_tend = "PROPENSO" if ref_ppm >= 0.3 else ("NELLA MEDIA" if ref_ppm >= 0.15 else "RESTRITTIVO")
-                            ref_line += f" | Rigori: {ref_ppm}/gara → {ref_pen_tend}"
-                        # VAR stats from var_stats.json
-                        try:
-                            import json as _json
-                            var_path = os.path.join(os.path.dirname(__file__), "data", "var_stats.json")
-                            if os.path.exists(var_path):
-                                with open(var_path) as _vf:
-                                    var_data = _json.load(_vf)
-                                var_refs_all = var_data.get("referees", {})
-                                var_ref = var_refs_all.get(ref_name)
-                                # Fuzzy match by surname if exact fails
-                                if not var_ref and ref_name:
-                                    ref_surname = ref_name.split()[-1].lower()
-                                    for vn, vd in var_refs_all.items():
-                                        if vn.split()[-1].lower() == ref_surname:
-                                            var_ref = vd
-                                            break
-                                avg_vpm = var_data.get("avg_var_per_match", 0.5)
-                                if var_ref and var_ref.get("matches", 0) >= 3:
-                                    vpm = var_ref["var_per_match"]
-                                    vpct = var_ref["var_match_pct"]
-                                    overturn = var_ref["var_overturn_pct"]
-                                    var_tend = "FREQUENTE" if vpm >= avg_vpm * 1.3 else ("RARO" if vpm <= avg_vpm * 0.6 else "NELLA MEDIA")
-                                    ref_line += f" | VAR: {vpm}/gara ({vpct}% partite con VAR) → {var_tend}"
-                                    ref_line += f" | Ribalta {overturn}% delle decisioni"
-                                    ref_line += f" (Rig:{var_ref['var_penalty']} Gol:{var_ref['var_goal']} Red:{var_ref['var_red']})"
-                        except Exception as e:
-                            logger.debug(f"VAR stats load: {e}")
-                        context_parts.append(ref_line)
-
-                # === STATS SQUADRA ===
-                if h_team_stats and h_team_stats.get("matches_played", 0) > 0:
-                    context_parts.append(f"STATS {home}: {h_team_stats['wins']}V-{h_team_stats['draws']}P-{h_team_stats['losses']}S | GolFatti:{h_team_stats['goals_for']} Subiti:{h_team_stats['goals_against']} | Modulo:{h_team_stats.get('most_used_formation','?')}")
-                if a_team_stats and a_team_stats.get("matches_played", 0) > 0:
-                    context_parts.append(f"STATS {away}: {a_team_stats['wins']}V-{a_team_stats['draws']}P-{a_team_stats['losses']}S | GolFatti:{a_team_stats['goals_for']} Subiti:{a_team_stats['goals_against']} | Modulo:{a_team_stats.get('most_used_formation','?')}")
-
-                # === MATCH IMPORTANCE ===
-                if standings:
-                    from logic.match_importance import calculate_match_importance
-                    # Adatta formato standings (name -> team_name)
-                    st_adapted = [{"team_name": s.get("name", ""), "position": s.get("position", 0), "points": s.get("points", 0), "played": s.get("played", 0), "goals_diff": s.get("goals_diff", 0)} for s in standings]
-                    importance = calculate_match_importance(home, away, league_name, st_adapted)
-                    if importance.get("narrative"):
-                        context_parts.append("\n" + importance["narrative"])
-
-                # === BETTING STATS (totale + split casa/trasferta) ===
-                def _fmt_betting(label, b, split_key=None):
-                    line = f"BETTING {label}: O2.5={round(b['over25_pct'])}% GG={round(b['btts_pct'])}% CS={round(b.get('clean_sheet_pct',0))}% Ribaltone={round(b['ribaltone_si_pct'])}% AvgFatti={round(b['avg_scored'],1)} AvgSubiti={round(b['avg_conceded'],1)}"
-                    if split_key and b.get(split_key):
-                        s = b[split_key]
-                        loc = "🏠 CASA" if split_key == "home" else "✈️ TRASFERTA"
-                        line += f"\n  {loc}: O2.5={round(s['over25_pct'])}% GG={round(s['btts_pct'])}% CS={round(s.get('clean_sheet_pct',0))}% AvgFatti={round(s['avg_scored'],1)} AvgSubiti={round(s['avg_conceded'],1)} ({s['matches']}g: {round(s['win_pct'])}%V)"
-                    return line
-
-                if h_betting:
-                    context_parts.append(_fmt_betting(home, h_betting, "home"))
-                if a_betting:
-                    context_parts.append(_fmt_betting(away, a_betting, "away"))
-
-                # === RISULTATO ESATTO + 1X2 (from Poisson/Dixon-Coles model) ===
-                if h_betting and a_betting:
-                    top_scores = rm.predict_correct_score(h_betting, a_betting)
-                    if top_scores:
-                        context_parts.append(f"RISULTATI ESATTI PROBABILI: {' | '.join([s['score'] for s in top_scores])}")
-
-                # 1X2 probabilities from full model (with draw correction)
-                cs_match = None
-                try:
-                    from scraper.correct_score import CorrectScoreAnalyzer
-                    cs_inst = CorrectScoreAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY"))
-                    cs_data = cs_inst.analyze_league(league_key)
-                    cs_match = next((m for m in cs_data.get("matches", [])
-                                     if home.lower() in m.get("home_team", "").lower()
-                                     or m.get("home_team", "").lower() in home.lower()), None)
-                    if cs_match:
-                        agg = cs_match.get("aggregates", {})
-                        draw_boost = cs_match.get("draw_boost", 0)
-                        boost_note = f" (corr.+{draw_boost}%)" if draw_boost > 0 else ""
-                        context_parts.append(
-                            f"MODELLO 1X2: 1={agg.get('home_win',0)}% X={agg.get('draw',0)}%{boost_note} 2={agg.get('away_win',0)}% | "
-                            f"O2.5={agg.get('over_25',0)}% U2.5={agg.get('under_25',0)}% | GG={agg.get('gg',0)}% NG={agg.get('ng',0)}% | "
-                            f"xG: {cs_match.get('lambda_home',0)}-{cs_match.get('lambda_away',0)}"
-                        )
-                except Exception as e:
-                    logger.warning(f"1X2 model context error: {e}")
-
-                # === VALUE BET DETECTOR ===
-                try:
-                    match_odds = m_dict.get("odds", [])
-                    if cs_match and match_odds:
-                        agg = cs_match.get("aggregates", {})
-                        # Model probabilities (%)
-                        model_probs = {
-                            "1": agg.get("home_win", 0),
-                            "X": agg.get("draw", 0),
-                            "2": agg.get("away_win", 0),
-                            "Over 2.5": agg.get("over_25", 0),
-                            "Under 2.5": agg.get("under_25", 0),
-                            "GG": agg.get("gg", 0),
-                            "NG": agg.get("ng", 0),
-                        }
-                        # Find best odds across bookmakers for each market
-                        best_odds = {}
-                        for bk in match_odds:
-                            odds_map = {
-                                "1": bk.home, "X": bk.draw, "2": bk.away,
-                                "Over 2.5": bk.over25, "Under 2.5": bk.under25,
-                                "GG": bk.gg, "NG": bk.ng,
-                            }
-                            for mkt, odd in odds_map.items():
-                                if odd and odd > 1.0:
-                                    if mkt not in best_odds or odd > best_odds[mkt][0]:
-                                        best_odds[mkt] = (odd, bk.bookmaker)
-
-                        # Calculate EV for each market: EV = (model_prob/100) * odds - 1
-                        value_bets = []
-                        for mkt, prob in model_probs.items():
-                            if prob > 0 and mkt in best_odds:
-                                odd_val, bk_name = best_odds[mkt]
-                                ev = (prob / 100.0) * odd_val - 1.0
-                                ev_pct = round(ev * 100, 1)
-                                if ev_pct > 5.0:  # Threshold: EV > 5%
-                                    value_bets.append({
-                                        "market": mkt,
-                                        "model_prob": prob,
-                                        "odds": odd_val,
-                                        "bookmaker": bk_name,
-                                        "ev_pct": ev_pct,
-                                    })
-
-                        if value_bets:
-                            value_bets.sort(key=lambda x: x["ev_pct"], reverse=True)
-                            context_parts.append("\n💎 VALUE BETS RILEVATE (EV > 5%):")
-                            for vb in value_bets:
-                                heat = "🔥🔥" if vb["ev_pct"] > 15 else ("🔥" if vb["ev_pct"] > 10 else "")
-                                context_parts.append(
-                                    f"  {heat} {vb['market']}: Modello={vb['model_prob']}% | Quota={vb['odds']} ({vb['bookmaker']}) | EV=+{vb['ev_pct']}%"
-                                )
-                            logger.info(f"💎 Value Bets trovate: {len(value_bets)} mercati con EV > 5%")
-                        else:
-                            context_parts.append("\n💎 VALUE BETS: Nessun mercato con EV > 5% rilevato.")
-                except Exception as e:
-                    logger.warning(f"Value Bet calc error: {e}")
-
-                # === LEADER SQUADRA ===
-                context_parts.append(f"LEADER {home}: Capocannoniere={h_leaders['top_scorer']['name']}({h_leaders['top_scorer']['val']}g) Assist={h_leaders['top_assistman']['name']}({h_leaders['top_assistman']['val']})")
-                context_parts.append(f"LEADER {away}: Capocannoniere={a_leaders['top_scorer']['name']}({a_leaders['top_scorer']['val']}g) Assist={a_leaders['top_assistman']['name']}({a_leaders['top_assistman']['val']})")
-
-                # === HEAD-TO-HEAD ===
-                if target_m and target_m.home_id and target_m.away_id:
-                    h2h = self.sm.get_head_to_head(target_m.home_id, target_m.away_id, limit=10)
-                    if h2h:
-                        context_parts.append(f"\nSCONTRI DIRETTI ({len(h2h)} partite):")
-                        h_wins, a_wins, draws, total_goals = 0, 0, 0, 0
-                        for hm in h2h:
-                            hg, ag = hm["home_goals"], hm["away_goals"]
-                            total_goals += hg + ag
-                            context_parts.append(f"  {hm['date']} | {hm['home']} {hm['score']} {hm['away']}")
-                            if hg > ag:
-                                if home.lower() in hm["home"].lower() or hm["home"].lower() in home.lower():
-                                    h_wins += 1
-                                else:
-                                    a_wins += 1
-                            elif ag > hg:
-                                if away.lower() in hm["away"].lower() or hm["away"].lower() in away.lower():
-                                    a_wins += 1
-                                else:
-                                    h_wins += 1
-                            else:
-                                draws += 1
-                        avg_goals = round(total_goals / len(h2h), 1)
-                        context_parts.append(f"  BILANCIO: {home} {h_wins}V-{draws}P-{a_wins}S | Media gol H2H: {avg_goals}/partita")
-
-                # === WEATHER IMPACT ===
-                weather_data = None  # Salvo per uso in marcatori/cartellini
-                try:
-                    from logic.weather import get_match_weather_context, get_venue_coords, get_weather_forecast, analyze_weather_impact
-                    from datetime import datetime as dt_cls
-                    # Parse match datetime per le previsioni
-                    match_dt = None
-                    try:
-                        ct = m_dict.get("commence_time", "")
-                        if ct:
-                            ct_clean = ct.replace("Z", "+00:00")
-                            match_dt = dt_cls.fromisoformat(ct_clean)
-                    except Exception:
-                        pass
-                    # Recupera dati grezzi per riuso
-                    venue = get_venue_coords(self.sm, target_m.home_id if target_m else None)
-                    if venue:
-                        weather_raw = get_weather_forecast(venue["lat"], venue["lon"], match_dt)
-                        if weather_raw:
-                            weather_data = analyze_weather_impact(weather_raw, venue)
-                            if weather_data.get("context"):
-                                context_parts.append("\n" + weather_data["context"])
-                except Exception as e:
-                    logger.warning(f"Weather impact error: {e}")
-
-                # === PLAYER NEWS RADAR + COACH ANALYSIS ===
-                try:
-                    from logic.player_news import build_news_context
-                    # Recupera info coach da Sportmonks
-                    h_coach = None
-                    a_coach = None
-                    if target_m:
-                        try:
-                            h_coach = self.sm.get_coach_info(target_m.home_id)
-                            a_coach = self.sm.get_coach_info(target_m.away_id)
-                            if h_coach:
-                                logger.info(f"  Coach {home}: {h_coach['coach_name']} ({h_coach['days_in_charge']}gg)")
-                            if a_coach:
-                                logger.info(f"  Coach {away}: {a_coach['coach_name']} ({a_coach['days_in_charge']}gg)")
-                        except Exception as e:
-                            logger.warning(f"Coach info error: {e}")
-
-                    news_ctx = build_news_context(
-                        home_team=home,
-                        away_team=away,
-                        home_squad=h_players,
-                        away_squad=a_players,
-                        home_leaders=h_leaders,
-                        away_leaders=a_leaders,
-                        home_coach=h_coach,
-                        away_coach=a_coach,
-                        days=7,
-                        max_news=12,
-                    )
-                    if news_ctx:
-                        context_parts.append("\n" + news_ctx)
-                except Exception as e:
-                    logger.warning(f"Player News Radar error: {e}")
-
-                # === PROFILI COMPLETI 22 TITOLARI ===
-                lineup_names_home = {p["name"].lower() for p in official_lineups["home"]} if official_lineups else set()
-                lineup_names_away = {p["name"].lower() for p in official_lineups["away"]} if official_lineups else set()
-
-                def get_lineup_players(all_players, lineup_names):
-                    if lineup_names:
-                        selected = []
-                        used_names = set()
-                        for ln in lineup_names:
-                            best = None
-                            best_score = 0
-                            for p in all_players:
-                                if id(p) in used_names:
-                                    continue
-                                pn = p["name"].lower()
-                                # Exact match = best
-                                if pn == ln:
-                                    best = p
-                                    best_score = 100
-                                    break
-                                # Containment match, prefer longer overlap
-                                elif self._fuzzy_match(p["name"], ln) and best_score < 50:
-                                    overlap = min(len(pn), len(ln))
-                                    if overlap > best_score:
-                                        best = p
-                                        best_score = overlap
-                            if best:
-                                selected.append(best)
-                                used_names.add(id(best))
-                        return selected
-                    else:
-                        # Escludi infortunati, ceduti, e squalificati (dal campo status API)
-                        active = [p for p in all_players if p.get("status") not in ["Gone", "Injured", "Suspended", "Banned"]]
-                        return sorted(active, key=lambda x: x.get("appearances", 0), reverse=True)[:11]
-
-                h_lineup = get_lineup_players(h_players, lineup_names_home)
-                a_lineup = get_lineup_players(a_players, lineup_names_away)
-
-                # Log giocatori non trovati nel DB
-                if lineup_names_home:
-                    matched_h = {p["name"].lower() for p in h_lineup}
-                    for ln in lineup_names_home:
-                        if not any(self._fuzzy_match(ln, m) for m in matched_h):
-                            logger.warning(f"⚠️ {home}: '{ln}' in formazione ma NON trovato nel DB")
-                if lineup_names_away:
-                    matched_a = {p["name"].lower() for p in a_lineup}
-                    for ln in lineup_names_away:
-                        if not any(self._fuzzy_match(ln, m) for m in matched_a):
-                            logger.warning(f"⚠️ {away}: '{ln}' in formazione ma NON trovato nel DB")
-
-                # Ordinamento per ruolo: Portiere → Difensori → Centrocampisti → Attaccanti
-                h_lineup.sort(key=lambda p: self._position_sort_key(p.get("position", "")))
-                a_lineup.sort(key=lambda p: self._position_sort_key(p.get("position", "")))
-
-                # Filtra marcatori e cartellini: SOLO giocatori in formazione
-                lineup_all_names = [p.get("name", "") for p in h_lineup + a_lineup]
-                scorer_picks = [p for p in scorer_picks if any(self._fuzzy_match(p.get("player", ""), ln) for ln in lineup_all_names)]
-                card_picks = [p for p in card_picks if any(self._fuzzy_match(p.get("player", ""), ln) for ln in lineup_all_names)]
-                logger.info(f"Filtro lineup: {len(scorer_picks)} marcatori, {len(card_picks)} cartellini (solo titolari)")
-
-                # Carica stats avanzate + rating da Sportmonks DB
-                h_sm = self._load_sportmonks_stats(home)
-                a_sm = self._load_sportmonks_stats(away)
-                logger.info(f"Sportmonks DB: {home}={len(h_sm)} giocatori, {away}={len(a_sm)} giocatori")
-
-                h_team_goals = h_team_stats.get("goals_for", 0) if h_team_stats else 0
-                a_team_goals = a_team_stats.get("goals_for", 0) if a_team_stats else 0
-
-                # Formazioni ufficiali (modulo tattico) + consiglio cartellini difensori
-                if official_lineups:
-                    form_home = official_lineups.get("formation", {}).get("home")
-                    form_away = official_lineups.get("formation", {}).get("away")
-                    if form_home or form_away:
-                        # Dati storici: CB vs Terzini cards/partita per lega
-                        # (cb_rate, fb_rate, gap_label)
-                        _cb_vs_fb = {
-                            "italy_serie_a":          (0.79, 0.61, "+30%"),
-                            "england_premier_league":  (0.73, 0.70, "+5%"),
-                            "spain_la_liga":           (0.82, 0.71, "+15%"),
-                            "germany_bundesliga":      (0.75, 0.54, "+40%"),
-                            "france_ligue_1":          (0.77, 0.66, "+16%"),
-                            "netherlands_eredivisie":  (0.70, 0.60, "+17%"),
-                            "champions_league":        (0.75, 0.65, "+15%"),
-                            "england_championship":    (0.72, 0.65, "+11%"),
-                            "portugal_primeira_liga":   (0.74, 0.64, "+16%"),
-                            "brazil_serie_a":          (0.70, 0.62, "+13%"),
-                        }
-                        def _parse_formation(formation):
-                            if not formation: return 0
-                            try: return int(formation.split("-")[0])
-                            except: return 0
-                        h_ndef = _parse_formation(form_home)
-                        a_ndef = _parse_formation(form_away)
-                        cb_rate, fb_rate, gap_label = _cb_vs_fb.get(league_key, (0.73, 0.65, "+12%"))
-                        stat_line = f"In questo campionato: CB {cb_rate}/app vs Terzini {fb_rate}/app ({gap_label} centrali)."
-
-                        if h_ndef == 4 and a_ndef == 4:
-                            consiglio = f"🎯 ENTRAMBE A 4 (2 centrali + 2 terzini): investi sui CENTRALI, terzini meno esposti. {stat_line}"
-                        elif h_ndef == 3 and a_ndef == 3:
-                            consiglio = f"🎯 ENTRAMBE A 3 (3 centrali, 0 terzini): tutti e 3 i CB sono candidati cartellino, specialmente i braccetti larghi che coprono più campo. {stat_line}"
-                        elif h_ndef == 5 and a_ndef == 5:
-                            consiglio = f"🎯 ENTRAMBE A 5 (3 centrali + 2 wing-back): CB + wing-back tutti candidati. I wing-back fanno falli tattici in transizione. {stat_line}"
-                        elif h_ndef == 3 or a_ndef == 3:
-                            team3 = home if h_ndef == 3 else away
-                            team4 = away if h_ndef == 3 else home
-                            consiglio = f"🎯 {team3} a 3 (tutti CB, braccetti larghi esposti) + {team4} a 4 (punta sui centrali, non sui terzini). {stat_line}"
-                        else:
-                            consiglio = f"🎯 Punta sui centrali. {stat_line}"
-
-                        context_parts.append(f"\n⚙️ MODULO UFFICIALE: {home} [{form_home or '?'}] vs {away} [{form_away or '?'}]")
-                        context_parts.append(f"  {consiglio}")
-
-                        # Add historical formation performance from DB
-                        from db.database import get_team_formations
-                        for tid, tname, tform in [(h_id, home, form_home), (a_id, away, form_away)]:
-                            if not tform:
-                                continue
-                            fstats = get_team_formations(tid)
-                            if fstats:
-                                match_form = next((f for f in fstats if f["formation"] == tform), None)
-                                if match_form:
-                                    fm = match_form
-                                    total = fm["matches"]
-                                    wpct = round(fm["wins"] / total * 100, 1) if total > 0 else 0
-                                    context_parts.append(f"  📊 {tname} con {tform}: {fm['wins']}V-{fm['draws']}P-{fm['losses']}S ({wpct}% vittorie) | {fm['goals_for']}GF-{fm['goals_against']}GA in {total} partite")
-                                # Show if team has a clearly better formation
-                                if len(fstats) >= 2 and fstats[0]["matches"] >= 3:
-                                    best = fstats[0]
-                                    bpct = round(best["wins"] / best["matches"] * 100, 1)
-                                    if best["formation"] != tform and bpct > wpct + 10:
-                                        context_parts.append(f"  ⚠️ NOTA: {tname} rende meglio con {best['formation']} ({bpct}% vs {wpct}%)")
-
-                context_parts.append(f"\nROSA TITOLARE {home} ({len(h_lineup)} giocatori):")
-                for p in h_lineup:
-                    context_parts.append(self._build_player_profile(p, scorer_picks, card_picks, h_sm, h_team_goals))
-
-                # Media voto Home (solo titolari con rating > 0)
-                h_ratings = [p.get("_rating", 0) for p in h_lineup if p.get("_rating", 0) > 0]
-                if h_ratings:
-                    h_avg = round(sum(h_ratings) / len(h_ratings), 1)
-                    context_parts.append(f"  MEDIA VOTO {home}: {h_avg}/100 ({len(h_ratings)} giocatori valutati)")
-
-                context_parts.append(f"\nROSA TITOLARE {away} ({len(a_lineup)} giocatori):")
-                for p in a_lineup:
-                    context_parts.append(self._build_player_profile(p, scorer_picks, card_picks, a_sm, a_team_goals))
-
-                # Media voto Away
-                a_ratings = [p.get("_rating", 0) for p in a_lineup if p.get("_rating", 0) > 0]
-                if a_ratings:
-                    a_avg = round(sum(a_ratings) / len(a_ratings), 1)
-                    context_parts.append(f"  MEDIA VOTO {away}: {a_avg}/100 ({len(a_ratings)} giocatori valutati)")
-
-                # === ASSENZE PESANTI (tutte, non solo quelle con gol > 2) ===
-                h_absent = [p for p in h_players if p.get("status") in ["Injured", "Suspended"]]
-                a_absent = [p for p in a_players if p.get("status") in ["Injured", "Suspended"]]
-                if h_absent:
-                    context_parts.append(f"\nASSENZE {home}:")
-                    for p in h_absent:
-                        impact = p.get('impact_drop', 0)
-                        context_parts.append(f"  - {p['name']} ({p['status']}: {p.get('status_detail','')}) | {p.get('goals',0)}g {p.get('assists',0)}a | Impatto:{'+' if impact > 0 else ''}{impact}%")
-                if a_absent:
-                    context_parts.append(f"\nASSENZE {away}:")
-                    for p in a_absent:
-                        impact = p.get('impact_drop', 0)
-                        context_parts.append(f"  - {p['name']} ({p['status']}: {p.get('status_detail','')}) | {p.get('goals',0)}g {p.get('assists',0)}a | Impatto:{'+' if impact > 0 else ''}{impact}%")
-
-                # === TOP 10 MARCATORI & CARTELLINI (con % DB + note meteo) ===
-                if scorer_picks:
-                    # === MARCATORI: TOP PICKS (2 per squadra) + BACKUP ===
-                    # Seleziona i migliori 2 per squadra con prob >= 12%
-                    home_scorers = [p for p in scorer_picks if p.get("is_home")]
-                    away_scorers = [p for p in scorer_picks if not p.get("is_home")]
-                    top_home_sc = [p for p in home_scorers if p["probability"] >= 12][:2]
-                    top_away_sc = [p for p in away_scorers if p["probability"] >= 12][:2]
-                    # Fallback: se una squadra non ha 2 pick sopra 12%, prendi i top 2 comunque
-                    if len(top_home_sc) < 2:
-                        top_home_sc = home_scorers[:2]
-                    if len(top_away_sc) < 2:
-                        top_away_sc = away_scorers[:2]
-                    top_scorer_picks = top_home_sc + top_away_sc
-                    backup_scorers = [p for p in scorer_picks[:10] if p not in top_scorer_picks]
-
-                    context_parts.append("\n⚽ MARCATORI — 🔥 TOP PICKS (giocata consigliata, 2+2):")
-                    for p in top_scorer_picks:
-                        context_parts.append(f"  🔥 {self._format_scorer_pick(p, detail=True)}")
-
-                    if backup_scorers:
-                        context_parts.append("  📋 BACKUP (giocata separata):")
-                        for p in backup_scorers:
-                            context_parts.append(f"     {self._format_scorer_pick(p, detail=False)}")
-
-                    # Note meteo specifiche per marcatori
-                    if weather_data and weather_data.get("severity") not in ("none", None):
-                        w_notes = weather_data.get("betting_impact", {})
-                        if w_notes.get("marcatori"):
-                            context_parts.append(f"  ⛅ NOTA METEO MARCATORI: {w_notes['marcatori']}")
-                        if w_notes.get("over_under"):
-                            context_parts.append(f"  ⛅ NOTA METEO GOL: {w_notes['over_under']}")
-
-                if card_picks:
-                    # === CARTELLINI: TOP PICKS (2 per squadra) + BACKUP ===
-                    home_cards = [p for p in card_picks if p.get("team_id") == h_id]
-                    away_cards = [p for p in card_picks if p.get("team_id") == a_id]
-                    top_home_cd = [p for p in home_cards if p["probability"] >= 15][:2]
-                    top_away_cd = [p for p in away_cards if p["probability"] >= 15][:2]
-                    if len(top_home_cd) < 2:
-                        top_home_cd = home_cards[:2]
-                    if len(top_away_cd) < 2:
-                        top_away_cd = away_cards[:2]
-                    top_card_picks = top_home_cd + top_away_cd
-                    backup_cards = [p for p in card_picks[:14] if p not in top_card_picks]
-
-                    context_parts.append("\n🟨 CARTELLINI — 🔥 TOP PICKS (giocata consigliata, 2+2):")
-                    for p in top_card_picks:
-                        context_parts.append(f"  🔥 {self._format_card_pick(p, detail=True)}")
-
-                    if backup_cards:
-                        context_parts.append("  📋 BACKUP (giocata separata):")
-                        for p in backup_cards:
-                            context_parts.append(f"     {self._format_card_pick(p, detail=False)}")
-
-                    # Note meteo specifiche per cartellini
-                    if weather_data and weather_data.get("severity") not in ("none", None):
-                        w_notes = weather_data.get("betting_impact", {})
-                        if w_notes.get("cartellini"):
-                            context_parts.append(f"  ⛅ NOTA METEO CARTELLINI: {w_notes['cartellini']}")
-                # === FATIGUE & CALENDARIO ===
-                try:
-                    from scraper.fatigue import analyze_fatigue
-                    fatigue = analyze_fatigue(
-                        home_team_id=h_id, away_team_id=a_id,
-                        match_date=m_dict.get("commence_time", ""),
-                        api_key=os.getenv("FOOTBALL_DATA_API_KEY"),
-                        home_name=home, away_name=away,
-                    )
-                    if fatigue.get("insight"):
-                        context_parts.append(f"\n⚡ FATIGUE & CALENDARIO: {fatigue['insight']}")
-                        h_fat = fatigue.get("home", {})
-                        a_fat = fatigue.get("away", {})
-                        context_parts.append(f"  {home}: fatigue={h_fat.get('fatigue_score',0)}/100 riposo={h_fat.get('rest_days','?')}gg partite14gg={h_fat.get('matches_14d',0)}")
-                        context_parts.append(f"  {away}: fatigue={a_fat.get('fatigue_score',0)}/100 riposo={a_fat.get('rest_days','?')}gg partite14gg={a_fat.get('matches_14d',0)}")
-                        if fatigue.get("advantage") != "neutral":
-                            adv = home if fatigue["advantage"] == "home" else away
-                            context_parts.append(f"  ⚡ VANTAGGIO FATICA: {adv} (differenza: {abs(fatigue.get('fatigue_diff',0))} punti)")
-                        logger.info(f"  Fatigue: {home}={h_fat.get('fatigue_score',0)} {away}={a_fat.get('fatigue_score',0)} adv={fatigue.get('advantage')}")
-                except Exception as e:
-                    logger.warning(f"Fatigue analysis error: {e}")
-
-                # === LINE MOVEMENT ===
-                try:
-                    from db.database import get_line_movement
-                    match_date_str = m_dict.get("commence_time", m_dict.get("match_date", ""))[:10]
-                    lm_key = f"{home}_vs_{away}_{match_date_str}"
-                    lm = get_line_movement(lm_key)
-                    if lm and lm.get("snapshots", 0) >= 2:
-                        op = lm["opening"]
-                        cur = lm["current"]
-                        mv = lm["movement"]
-                        context_parts.append(f"\n📈 LINE MOVEMENT ({lm['bookmaker']}, {lm['snapshots']} rilevazioni):")
-                        context_parts.append(f"  Apertura: 1={op['home']:.2f}  X={op['draw']:.2f}  2={op['away']:.2f}")
-                        context_parts.append(f"  Attuale:  1={cur['home']:.2f}  X={cur['draw']:.2f}  2={cur['away']:.2f}")
-                        context_parts.append(f"  Movimento: 1={mv['home']:+.3f}  X={mv['draw']:+.3f}  2={mv['away']:+.3f}")
-                        if lm.get("signals"):
-                            context_parts.append(f"  💰 Soldi su: {', '.join(lm['signals'])}")
-                        if lm.get("steam_move"):
-                            sm_info = lm["steam_move"]
-                            context_parts.append(f"  🚨 STEAM MOVE: quota {sm_info['side']} {sm_info['direction']}{sm_info['delta']:.3f} in un singolo aggiornamento")
-                        logger.info(f"  Line Movement: {lm['snapshots']} snapshots, signals={lm.get('signals')}")
-                except Exception as e:
-                    logger.warning(f"Line movement error: {e}")
-
-            else:
-                logger.warning(f"Team IDs NON trovati per {home} o {away}")
-
-        except Exception as ex:
-            logger.error(f"Context error: {ex}")
-            import traceback
-            traceback.print_exc()
-
-        status = "UFFICIALI" if official_lineups else "PROBABILI"
-        if official_lineups:
-            context_parts.append(f"\nFORMAZIONE UFFICIALE {home}: " + ", ".join([f"{p['name']} (#{p.get('number', '?')})" for p in official_lineups["home"]]))
-            context_parts.append(f"FORMAZIONE UFFICIALE {away}: " + ", ".join([f"{p['name']} (#{p.get('number', '?')})" for p in official_lineups["away"]]))
-
-        prompt = f"""Analizza professionale {home} vs {away} ({league_name}). STATO FORMAZIONI: {status}.
-
-DATI CONTESTO COMPLETI (basati su dati reali del database):
-{chr(10).join(context_parts)}
-
-REGOLE DI FORMATTAZIONE TASSATIVE (NON DEROGARE MAI):
-
-1. ## 📖 1. ANALISI E MOTIVAZIONI
-   Spiegazione verbosa dell'importanza del match, usando le STATS SQUADRA e BETTING dal contesto.
-   Cita i numeri reali (V/P/S, gol fatti/subiti, Over 2.5%, GG%).
-
-2. ## 📋 2. FORMAZIONI {status}
-   Per OGNI giocatore della rosa titolare, COPIA INTEGRALMENTE la riga dal contesto.
-   Ogni giocatore DEVE avere: Nome (Ruolo) [VOTO: XX] | Stagione: ... | Stats: ... | Impatto: ...
-   NON semplificare, NON rimuovere dati. COPIA TUTTO cosi com'e nel contesto.
-   Alla fine di ogni squadra scrivi la MEDIA VOTO dal contesto.
-   - **NON METTERE MAI IL DIVISORE '---' TRA LE DUE SQUADRE.**
-   - **METTI IL DIVISORE '---' SOLO ALLA FINE DI ENTRAMBE LE FORMAZIONI.**
-
-3. ## 🎯 3. FOCUS TECNICO
-   Per OGNI giocatore chiave (almeno 4 per squadra, NO PORTIERI), analizza:
-   - Il suo VOTO e le sue stats avanzate (tiri/gara, passaggi chiave, dribbling, falli, recuperi)
-   - Il suo Impatto sulla vittoria (WR con/senza)
-   - La sua Prob.GOL e Prob.AMMON dal contesto
-   - Se e DIFFIDATO, evidenzialo
-
-4. ## ⚠️ 4. ASSENZE PESANTI
-   Elenca le assenze con il loro impatto numerico (gol persi, calo win rate).
-   **INSERISCI UN DIVISORE '---' ALLA FINE DI QUESTA SEZIONE.**
-
-5. ## ⚽ 5. PROBABILI MARCATORI
-   STRUTTURA OBBLIGATORIA:
-   🔥 TOP PICKS (2+2): elenca i 4 giocatori marcati 🔥 nel contesto. Sono la giocata principale.
-   Per ognuno: gol stagionali, tiri/gara, astinenza, e perché è un pick forte.
-   📋 BACKUP: elenca gli altri 4-6 dal contesto. Sono per giocata separata a quota più alta.
-   Se un giocatore è 🎯RIGORISTA, segnalalo. Includi difensori specialisti calci piazzati.
-
-6. ## 🟨 6. PROBABILI CARTELLINI
-   STRUTTURA OBBLIGATORIA:
-   🔥 TOP PICKS (2+2): elenca i 4 giocatori marcati 🔥 nel contesto. Sono la giocata principale.
-   Per ognuno: ammonizioni stagionali, falli/gara, e perché è un pick forte.
-   Se ci sono dati H2H (cartellini nei precedenti) o Arb (storico con l'arbitro), citali.
-   📋 BACKUP: elenca gli altri 6-8 dal contesto. Sono per giocata separata.
-   Segnala i DIFFIDATI con ⚠️. In derby/scontri diretti ci si aspetta più ammonizioni.
-
-6b. ## 📺 6b. ANALISI VAR
-   Se nel contesto ci sono dati VAR sull'arbitro, analizza:
-   - Frequenza VAR dell'arbitro (quante volte va al monitor per partita)
-   - % di decisioni ribaltate dopo il VAR
-   - Tipo di interventi VAR più frequenti (rigori, gol, rossi)
-   - CONSIGLIO per la giocata "Arbitro va al VAR: Sì/No" con motivazione
-   Se non ci sono dati VAR, scrivi "Dati VAR non disponibili per questo arbitro."
-
-7. ## 💹 7. CONSIGLI BETTING
-   Almeno 5 opzioni basate sui dati reali:
-   - 1X2 con motivazione (cita MEDIA VOTO delle due squadre + stats)
-   - Over/Under 2.5 con % reali di entrambe le squadre
-   - GG/NG con % reali
-   - Combo (es. 1+Over 2.5, con ragionamento)
-   - Risultato esatto piu probabile (dal contesto)
-   Per ogni consiglio, cita i numeri specifici che lo supportano.
-
-8. ## 💎 8. VALUE BETS
-   Se nel contesto ci sono VALUE BETS RILEVATE con EV > 5%, dedicagli una sezione separata:
-   - Per ogni value bet: mostra mercato, probabilità modello, quota, bookmaker, e EV%
-   - Spiega PERCHE il modello vede valore (es. "il modello assegna 42% all'Over 2.5 ma il book prezza 2.10 = implied 47%")
-   - Classifica: EV 5-10% = 💎 Valore Moderato, EV 10-15% = 💎💎 Valore Alto, EV >15% = 💎💎💎 Valore Estremo
-   - Se non ci sono value bets nel contesto, scrivi "Nessuna value bet rilevata per questa partita."
-
-!!! REGOLA SUPREMA - LEGGERE BENE !!!:
-- NELLA SEZIONE FORMAZIONI, COPIA INTEGRALMENTE OGNI RIGA DEL CONTESTO. NON SEMPLIFICARE.
-- OGNI GIOCATORE DEVE AVERE: [VOTO], Stats avanzate, Impatto, Prob.GOL/AMMON se presenti.
-- IL DIVISORE '---' VA SOLO DOPO LA FORMAZIONE AWAY E DOPO LE ASSENZE.
-- COPIA IDENTICHE LE % DEI MARCATORI E CARTELLINI DAL CONTESTO. NON MODIFICARE MAI I NUMERI.
-- NON ANALIZZARE MAI I PORTIERI NEL FOCUS TECNICO.
-- USA SOLO I DATI REALI DEL CONTESTO, NON INVENTARE NULLA.
-- ATTENZIONE: I gol, assist, ammonizioni nel contesto sono dati STAGIONALI REALI dal database.
-  Se il contesto dice "Lautaro: 17 gol", scrivi ESATTAMENTE "17 gol". Non arrotondare, non modificare.
-- Le probabilità marcatore e cartellino (es. "Prob.GOL: 28%") sono calcolate dal nostro modello.
-  Riportale IDENTICHE. Non inventare probabilità per giocatori non presenti nel contesto.
-- I RISULTATI ESATTI PROBABILI vengono dal modello Poisson/Dixon-Coles. Copiali come sono.
-"""
-        
-        # Debug: salva contesto grezzo
-        try:
-            with open("last_context.txt", "w") as f:
-                f.write("\n".join(context_parts))
-            logger.info(f"💾 Contesto salvato in last_context.txt ({len(context_parts)} righe)")
-        except: pass
-
-        logger.info(f"🧠 Richiesta AI per {home}-{away}...")
-        client = OpenAI(api_key=os.getenv("OPENROUTER_API_KEY"), base_url="https://openrouter.ai/api/v1")
-        try:
-            resp = client.chat.completions.create(model=os.getenv("AI_MODEL", "anthropic/claude-3.5-sonnet"), messages=[{"role": "system", "content": "Analista Senior."}, {"role": "user", "content": prompt}])
-            ai_suggestion = resp.choices[0].message.content
-            logger.info(f"✅ AI ha risposto per {home}-{away}")
-        except Exception as e:
-            logger.error(f"❌ AI Fallita: {e}")
-            ai_suggestion = "Analisi non disponibile."
-
-        alert_id = f"{m_dict['match_id']}_{'OFF' if official_lineups else 'PROB'}"
-        if self.is_alert_sent(alert_id):
-            logger.info(f"⏭️ Alert già inviato per {home}-{away} ({status})")
-            return
-        
-        utc_d = datetime.fromisoformat(m_dict["match_date"].replace("Z", "+00:00"))
-        rome_d = utc_d.astimezone(rome_tz).strftime("%d/%m %H:%M")
-        
-        try:
-            with open("last_report.txt", "w") as f: f.write(ai_suggestion)
-            logger.info(f"💾 Report scritto su last_report.txt")
-        except Exception as e:
-            logger.error(f"❌ Errore scrittura file: {e}")
-        
-        # Supporto multi-destinatario (separati da virgola)
+        """Raccoglie i dati, scrive l'email e la invia. Un solo invio per stato delle formazioni."""
+        from logic import match_report as mr
+        home, away = m_dict["home"], m_dict["away"]
         recipients = [e.strip() for e in self.alert_email.split(",") if e.strip()]
         if not recipients:
             logger.error("❌ Nessun destinatario email configurato")
             return
 
-        # Recupera dati Doppio Tempo (HT/FT) per la email
-        htft_data = None
-        try:
-            from scraper.halftime import HalfTimeAnalyzer
-            fd_key = os.getenv("FOOTBALL_DATA_API_KEY", "")
-            if fd_key and h_id and a_id:
-                ha = HalfTimeAnalyzer(fd_key)
-                ht_result = ha.analyze_league(league_key)
-                for htm in ht_result.get("matches", []):
-                    hn = clean_n(htm.get("home_team", ""))
-                    an = clean_n(htm.get("away_team", ""))
-                    if clean_n(home) in hn or hn in clean_n(home):
-                        if clean_n(away) in an or an in clean_n(away):
-                            htft_data = htm
-                            break
-                if htft_data:
-                    logger.info(f"✅ Doppio Tempo data trovata per {home}-{away}")
-        except Exception as e:
-            logger.warning(f"⚠️ HT/FT data error: {e}")
+        report, score_model = self._collect_report(m_dict)
+        status = "OFF" if report["official"] else "PROB"
+        alert_id = f"{m_dict['match_id']}_{status}"
+        # Prima dell'AI: senza formazioni questo giro si ripete ogni 5 minuti
+        if self.is_alert_sent(alert_id):
+            logger.info(f"⏭️ Alert già inviato per {home}-{away} ({status})")
+            return
 
-        # Line Movement data for email
-        line_movement_data = None
-        try:
-            from db.database import get_line_movement
-            match_date_str = m_dict.get("match_date", m_dict.get("commence_time", ""))[:10]
-            lm_key = f"{home}_vs_{away}_{match_date_str}"
-            lm = get_line_movement(lm_key)
-            if lm and lm.get("snapshots", 0) >= 2:
-                line_movement_data = lm
-        except Exception as e:
-            logger.debug(f"Line movement for email: {e}")
+        report["comment"], prompt, model = self._ai_comment(report)
+        text = mr.to_text(report)
+        html = mr.to_html(report, SITE_URL)
 
-        # ── Log predictions for backtesting ──
         try:
             from db.database import save_prediction_log
-            match_date_str = m_dict.get("match_date", m_dict.get("commence_time", ""))[:10]
-            pred_key = f"{home}_vs_{away}_{match_date_str}"
-            save_prediction_log(
-                match_key=pred_key,
-                home_team=home,
-                away_team=away,
-                league=league_name,
-                match_date=m_dict.get("match_date", ""),
-                cs_data=cs_match,
-                scorer_picks=scorer_picks,
-                card_picks=card_picks,
-            )
+            everyone = lambda key: sorted(report[key]["home"] + report[key]["away"], key=lambda p: -p["probability"])
+            save_prediction_log(match_key=f"{home}_vs_{away}_{m_dict['match_date'][:10]}", home_team=home, away_team=away,
+                                league=m_dict["league"], match_date=m_dict["match_date"], cs_data=score_model or None,
+                                scorer_picks=everyone("scorers"), card_picks=everyone("cards"))
         except Exception as e:
             logger.warning(f"Prediction log error: {e}")
 
-        match_info = {"home": home, "away": away, "league": league_name, "date": rome_d}
-        logger.info(f"📧 Invio email a {len(recipients)} destinatari: {', '.join(recipients)}")
-        all_sent = True
-        for recipient in recipients:
-            if self.mail.send_bet_alert(recipient, match_info, ai_suggestion, htft_data=htft_data, line_movement=line_movement_data):
-                logger.info(f"  ✅ Inviato a {recipient}")
-            else:
-                logger.error(f"  ❌ Fallito per {recipient}")
-                all_sent = False
-
-        # Costruisci JSON del prompt AI per logging
-        ai_prompt_json_str = None
-        try:
-            import json as _json
-            ai_prompt_obj = {
-                "model": os.getenv("AI_MODEL", "anthropic/claude-3.5-sonnet"),
-                "system_message": "Analista Senior.",
-                "prompt": prompt,
-                "context_parts": context_parts,
-                "match": {"home": home, "away": away, "league": league_name, "date": m_dict.get("match_date", "")},
-                "lineups_status": status,
-            }
-            ai_prompt_json_str = _json.dumps(ai_prompt_obj, ensure_ascii=False)
-        except Exception as e:
-            logger.warning(f"⚠️ Errore costruzione ai_prompt_json: {e}")
-
-        if all_sent:
-            self.log_alert_sent(alert_id, home, away, league_name, m_dict["match_date"], ai_suggestion, ai_prompt_json=ai_prompt_json_str)
+        logger.info(f"📧 Invio email a {len(recipients)} destinatari")
+        sent = [self.mail.send(r, mr.subject(report), html) for r in recipients]
+        if all(sent):
+            log = json.dumps({"model": model, "prompt": prompt, "lineups_status": status}, ensure_ascii=False)
+            self.log_alert_sent(alert_id, home, away, m_dict["league"], m_dict["match_date"], text, ai_prompt_json=log)
             logger.info(f"✅ Alert inviato con successo per {home}-{away}")
         else:
-            logger.warning(f"⚠️ Alert parzialmente inviato per {home}-{away}")
+            logger.warning(f"⚠️ Alert non inviato a tutti per {home}-{away}")
 
     def run(self):
         logger.info("🚀 Worker Avviato — Monitoraggio formazioni ufficiali")

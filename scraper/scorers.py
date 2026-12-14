@@ -49,7 +49,7 @@ class ScorerAnalyzer:
         self.pa = PenaltyAnalyzer(api_key)
         self._tm_positions = _load_tm_positions()
 
-    def analyze_league(self, league_key: str) -> dict:
+    def analyze_league(self, league_key: str, top: int = 10) -> dict:
         code = LEAGUE_CODES.get(league_key)
         if not code:
             raise ValueError(f"Unknown league: {league_key}")
@@ -399,7 +399,7 @@ class ScorerAnalyzer:
                 "matchday": matchday,
                 "home_def_weakness": round(home_def_mult, 2),
                 "away_def_weakness": round(away_def_mult, 2),
-                "top_picks": picks[:10],
+                "top_picks": picks[:top],
                 **ref_info,
             })
 

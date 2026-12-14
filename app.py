@@ -3887,17 +3887,11 @@ def api_worker_test():
              logger.warning("Odds API Test: chiave valida ma nessun match trovato (normale se fine stagione)")
         
         # 2. Test Email
-        email_service = EmailService()
-        match_info = {
-            "home": "TEST SYSTEM",
-            "away": "DIAGNOSTIC",
-            "date": datetime.now().strftime("%d/%m %H:%M"),
-            "league": "Test Connection"
-        }
-        ai_suggestion = "Questo è un alert di test per confermare che il Worker è configurato correttamente. Se leggi questo messaggio, il sistema è pronto per i match reali!"
-        
-        success = email_service.send_bet_alert(target_email, match_info, ai_suggestion)
-        
+        from logic.match_report import wrap_html
+        success = EmailService().send(target_email, "BetAnalyzer: email di prova", wrap_html(
+            '<div style="font-size:20px;font-weight:700;">Tutto a posto</div>'
+            '<div style="font-size:15px;line-height:1.6;padding-top:8px;">Gli avvisi con le formazioni arriveranno a questo indirizzo.</div>'))
+
         if success:
             return jsonify({"success": True})
         else:
