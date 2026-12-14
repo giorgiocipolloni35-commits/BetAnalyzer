@@ -62,6 +62,23 @@ SOFASCORE_TOURNAMENTS = {
     "scotland_premiership": 36,
 }
 
+# Nomi usati nel resto dell'app. Sofascore usa quelli commerciali ("LaLiga",
+# "Liga Portugal Betclic"), che il worker non riconosce e scambia per Serie A.
+LEAGUE_NAMES = {
+    "italy_serie_a": "Serie A",
+    "england_premier_league": "Premier League",
+    "spain_la_liga": "La Liga",
+    "germany_bundesliga": "Bundesliga",
+    "france_ligue_1": "Ligue 1",
+    "netherlands_eredivisie": "Eredivisie",
+    "champions_league": "Champions League",
+    "england_championship": "Championship",
+    "portugal_primeira_liga": "Primeira Liga",
+    "brazil_serie_a": "Brasileirao",
+    "denmark_superliga": "Superliga",
+    "scotland_premiership": "Premiership",
+}
+
 # Reverse lookup: Sofascore tournament_id → league_key
 SS_TOURNAMENT_TO_KEY = {v: k for k, v in SOFASCORE_TOURNAMENTS.items()}
 
@@ -504,7 +521,7 @@ class SportmonksClient:
 
                 matches.append(Match(
                     id=f"ss_{eid}",
-                    league=tournament.get("name", ""),
+                    league=LEAGUE_NAMES.get(SS_TOURNAMENT_TO_KEY.get(tid)) or tournament.get("name", ""),
                     league_id=str(tid),
                     season_id=str(season.get("id", "")),
                     home_team=home_team.get("name", "?"),
