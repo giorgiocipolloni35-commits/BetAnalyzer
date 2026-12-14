@@ -3028,11 +3028,13 @@ def _card_pairs(league_key):
 
     scheduled = pa._get(f"/competitions/{code}/matches", params={"status": "SCHEDULED,TIMED"}) or {}
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    next_match, team_names = {}, {}
+    next_match = {}
+    from scraper.standings import load_standings
+    team_names = {tid: t["name"] for tid, t in load_standings(code).items()}
     for m in sorted(scheduled.get("matches", []), key=lambda m: m.get("utcDate") or ""):
         for side in ("homeTeam", "awayTeam"):
             team = m.get(side) or {}
-            team_names[team.get("id")] = team.get("name")
+            team_names.setdefault(team.get("id"), team.get("name"))
             if (m.get("utcDate") or "") > now:
                 next_match.setdefault(team.get("id"), m)
 
@@ -3053,7 +3055,8 @@ def _card_pairs(league_key):
         _mark_absent_players(list(by_match.values()), league_key)
     except Exception as e:
         logger.warning("Coppie cartellini, assenti non controllati: %s", e)
-    _PAIRS_MEMO[league_key] = (_time.time(), pairs)
+    if scheduled.get("matches"):  # senza calendario (limite di richieste) si riprova alla prossima apertura
+        _PAIRS_MEMO[league_key] = (_time.time(), pairs)
     return pairs
 
 
