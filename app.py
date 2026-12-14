@@ -546,18 +546,8 @@ def _fuzzy_team_match(name_a: str, name_b: str) -> bool:
 
 
 def _find_league_key(league_name: str) -> str | None:
-    mapping = {
-        "Serie A": "italy_serie_a",
-        "Premier League": "england_premier_league",
-        "La Liga": "spain_la_liga",
-        "Bundesliga": "germany_bundesliga",
-        "Ligue 1": "france_ligue_1",
-        "Superliga": "denmark_superliga",
-        "Premiership": "scotland_premiership",
-        "Série A": "brazil_serie_a",
-        "Brasileirão Série A": "brazil_serie_a",
-    }
-    return mapping.get(league_name)
+    from scraper.sportmonks import LEAGUE_NAMES
+    return next((key for key, name in LEAGUE_NAMES.items() if name == league_name), None)
 
 
 @app.route("/refresh", methods=["POST"])

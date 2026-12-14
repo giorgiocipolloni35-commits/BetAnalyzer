@@ -558,15 +558,8 @@ def analyze_match(match: Match, client: OpenAI, model: str,
 
 
 def _league_key_from_name(league_name: str) -> str | None:
-    mapping = {
-        "Serie A": "italy_serie_a",
-        "Premier League": "england_premier_league",
-        "La Liga": "spain_la_liga",
-        "Bundesliga": "germany_bundesliga",
-        "Superliga": "denmark_superliga",
-        "Premiership": "scotland_premiership",
-    }
-    return mapping.get(league_name)
+    from scraper.sportmonks import LEAGUE_NAMES
+    return next((key for key, name in LEAGUE_NAMES.items() if name == league_name), None)
 
 
 def analyze_all(matches: list[Match], api_key: str, model: str,
@@ -691,12 +684,12 @@ def analyze_all(matches: list[Match], api_key: str, model: str,
             if match.away_id:
                 form_away = sportmonks_client.get_last_results(match.away_id, limit=5)
 
-        if football_data_client and not standings:
+        if football_data_client:
             lk = _league_key_from_name(match.league)
             if lk:
-                standings = standings_cache.get(f"fd_{lk}")
-                form_home = football_data_client.get_team_form(match.home_team, lk, limit=5)
-                form_away = football_data_client.get_team_form(match.away_team, lk, limit=5)
+                standings = standings or standings_cache.get(f"fd_{lk}")
+                form_home = form_home or football_data_client.get_team_form(match.home_team, lk, limit=5)
+                form_away = form_away or football_data_client.get_team_form(match.away_team, lk, limit=5)
 
         match.recommendations = analyze_match(
             match, client, model,

@@ -18,6 +18,7 @@ import time
 import requests
 from pathlib import Path
 from datetime import datetime, timedelta, date
+from difflib import SequenceMatcher
 from models.match import Match, BookmakerOdds
 
 logger = logging.getLogger(__name__)
@@ -37,13 +38,6 @@ FD_LEAGUE_CODES = {
     "denmark_superliga": "DSU",
     "scotland_premiership": "SPL",
     "world_cup": "WC",
-}
-
-# ── Mapping SM league_id → FD league code (per get_standings) ──
-SM_LEAGUE_TO_FD = {
-    "384": "SA", "8": "PL", "564": "PD", "82": "BL1", "301": "FL1",
-    "72": "DED", "2": "CL", "9": "ELC", "462": "PPL", "271": "DSU",
-    "501": "SPL",
 }
 
 # ── Sofascore tournament IDs ──
@@ -208,9 +202,40 @@ VENUE_COORDS = {
     "FC Utrecht": {"lat": 52.0778, "lon": 5.1475, "name": "Stadion Galgenwaard", "city": "Utrecht"},
 }
 
+FIXTURES_VERSION = 2  # 2: id squadra di football-data
+
 # ── FD base URL ──
 FD_BASE_URL = "https://api.football-data.org/v4"
 FD_CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "penalties")
+
+
+# Squadre con nomi troppo diversi nelle due fonti (Sofascore → football-data)
+TEAM_ALIASES = {
+    "Inter": "FC Internazionale Milano",
+    "Sporting CP": "Sporting Clube de Portugal",
+    "Athletico": "CA Paranaense",
+}
+
+
+def fd_team_id(name, teams):
+    """Id football-data (stringa) della squadra con quel nome, "" se non è sicuro.
+    teams: {id: {"name"}} della classifica del campionato."""
+    from scraper.sofascore_details import _norm_team
+    words = _norm_team(TEAM_ALIASES.get(name, name))
+    scored = []
+    for tid, t in teams.items():
+        other = _norm_team(t["name"])
+        score = SequenceMatcher(None, words, other).ratio()
+        shared = set(words.split()) & set(other.split())
+        if words == other:
+            score = 2.0
+        elif shared:
+            score += 0.5 * len(shared) / min(len(words.split()), len(other.split()))
+        scored.append((score, tid))
+    scored.sort(reverse=True)
+    if not scored or scored[0][0] < 0.7 or (len(scored) > 1 and scored[0][0] - scored[1][0] < 0.05):
+        return ""
+    return str(scored[0][1])
 
 
 class SportmonksClient:
@@ -437,7 +462,7 @@ class SportmonksClient:
             if with_odds:
                 self._add_sofascore_odds(found)
                 self._write_json(self.cache_dir / f"fixtures_{lk}.json",
-                                 {"ts": time.time(), "matches": [m.to_dict() for m in found]})
+                                 {"ts": time.time(), "v": FIXTURES_VERSION, "matches": [m.to_dict() for m in found]})
                 refreshed = True
             matches.extend(found)
 
@@ -458,6 +483,8 @@ class SportmonksClient:
         try:
             with open(self.cache_dir / f"fixtures_{league_key}.json") as f:
                 data = json.load(f)
+            if data.get("v") != FIXTURES_VERSION:
+                return None, None
             return [Match.from_dict(m) for m in data["matches"]], time.time() - data["ts"]
         except FileNotFoundError:
             return None, None
@@ -536,8 +563,20 @@ class SportmonksClient:
                 break
             time.sleep(0.5)
 
+        self._set_fd_team_ids(matches, SS_TOURNAMENT_TO_KEY.get(tid))
         logger.info(f"Trovati {len(matches)} fixture da Sofascore per torneo {tid}")
         return matches
+
+    @staticmethod
+    def _set_fd_team_ids(matches, league_key):
+        """home_id/away_id nel resto dell'app (forma, scontri diretti, allenatore, meteo)
+        sono id football-data. Gli id Sofascore indicano altre squadre: il 44 è il
+        Liverpool per uno e l'Heidenheim per l'altro. Senza corrispondenza: vuoto."""
+        from scraper.standings import load_standings
+        teams = load_standings(FD_LEAGUE_CODES.get(league_key)) if matches and league_key else {}
+        for m in matches:
+            m.home_id = fd_team_id(m.home_team, teams)
+            m.away_id = fd_team_id(m.away_team, teams)
 
     def _add_sofascore_odds(self, matches: list[Match]):
         odds_count = 0
@@ -563,13 +602,15 @@ class SportmonksClient:
     def get_standings(self, league_id: str, season_id: str = None) -> list[dict]:
         """Recupera classifica da Football-Data.org."""
         try:
-            # Map SM league_id to FD code
-            fd_code = SM_LEAGUE_TO_FD.get(str(league_id))
+            # league_id è il torneo Sofascore (8 = Liga), oppure già un codice football-data
+            fd_code = str(league_id)
+            if fd_code.isdigit():
+                fd_code = FD_LEAGUE_CODES.get(SS_TOURNAMENT_TO_KEY.get(int(fd_code)))
             if not fd_code:
-                # Prova diretto (potrebbe già essere un FD code)
-                fd_code = str(league_id)
+                return []
 
-            resp = self._fd_get(f"/competitions/{fd_code}/standings")
+            from scraper.penalties import PenaltyAnalyzer
+            resp = PenaltyAnalyzer(self.fd_key)._get(f"/competitions/{fd_code}/standings")
             if not resp:
                 return []
 
@@ -594,94 +635,53 @@ class SportmonksClient:
             return []
 
     # ─────────────────────────────────────────────
-    # get_last_results — FD match cache (zero API)
+    # get_last_results — elenco partite football-data
     # ─────────────────────────────────────────────
     def get_last_results(self, team_id: str, limit: int = 3) -> list:
-        """Recupera ultimi N risultati da cache FD match. Zero API call."""
-        if not team_id:
-            return []
+        """Ultimi N risultati in campionato, dal più recente.
+
+        Dall'elenco partite con le date: la cache dei dettagli ha due stagioni e, in
+        ordine di giornata, la 38ª dell'anno scorso veniva prima di quelle di adesso."""
         try:
             team_id_int = int(str(team_id).replace("sm_", "").replace("fd_", ""))
         except (ValueError, TypeError):
             return []
+        from scraper.penalties import PenaltyAnalyzer
+        from scraper.standings import saved_league_of
+        code = saved_league_of(team_id_int)
+        if not code:
+            return []
+        data = PenaltyAnalyzer(self.fd_key)._get(f"/competitions/{code}/matches",
+                                                 params={"status": "FINISHED"}) or {}
+        played = [m for m in data.get("matches", [])
+                  if team_id_int in (m["homeTeam"].get("id"), m["awayTeam"].get("id"))
+                  and (m.get("score") or {}).get("fullTime", {}).get("home") is not None]
+        played.sort(key=lambda m: m.get("utcDate") or "", reverse=True)
 
         results = []
-
-        # Cerca in tutte le cache league
-        all_matches = []
-        for fname in os.listdir(FD_CACHE_DIR):
-            if fname.endswith("_matches.json") and not fname.startswith("player_") and not fname.startswith("team_"):
-                cache = self._load_fd_cache(fname.replace("_matches.json", ""))
-                for mid, detail in cache.items():
-                    h_id = detail.get("home_id")
-                    a_id = detail.get("away_id")
-                    if h_id == team_id_int or a_id == team_id_int:
-                        score = detail.get("score", {})
-                        ft = score.get("fullTime", {})
-                        if ft.get("home") is not None and ft.get("away") is not None:
-                            all_matches.append({
-                                "matchday": detail.get("matchday", 0),
-                                "home_id": h_id,
-                                "away_id": a_id,
-                                "h_goals": ft["home"],
-                                "a_goals": ft["away"],
-                                "detail": detail,
-                            })
-
-        # Ordina per matchday desc
-        all_matches.sort(key=lambda x: x["matchday"], reverse=True)
-
-        for m in all_matches[:limit]:
-            # Trova nomi squadre dai players data o standings
-            h_name = self._resolve_team_name(m["home_id"])
-            a_name = self._resolve_team_name(m["away_id"])
-
-            h_goals = m["h_goals"]
-            a_goals = m["a_goals"]
-            res_str = f"{h_name} {h_goals}-{a_goals} {a_name}"
-
-            is_home = m["home_id"] == team_id_int
-            if h_goals > a_goals:
-                outcome = "W" if is_home else "L"
-            elif a_goals > h_goals:
-                outcome = "L" if is_home else "W"
-            else:
-                outcome = "D"
-
+        for m in played[:limit]:
+            ft = m["score"]["fullTime"]
+            is_home = m["homeTeam"]["id"] == team_id_int
+            mine, theirs = (ft["home"], ft["away"]) if is_home else (ft["away"], ft["home"])
             results.append({
-                "text": res_str,
-                "outcome": outcome,
-                "date": None,  # non disponibile nella cache FD
+                "text": f"{m['homeTeam']['name']} {ft['home']}-{ft['away']} {m['awayTeam']['name']}",
+                "outcome": "W" if mine > theirs else "L" if mine < theirs else "D",
+                "date": m.get("utcDate"),
             })
-
-        logger.info(f"Last results team {team_id}: {len(results)} partite (da cache FD)")
         return results
 
     def _resolve_team_name(self, team_id) -> str:
-        """Risolvi team_id FD a nome. Prima cache team, poi standings."""
-        # Prova dal file team_{id}.json
+        """Nome di una squadra dal suo id football-data."""
         team_file = os.path.join(FD_CACHE_DIR, f"team_{team_id}.json")
         if os.path.exists(team_file):
             try:
                 with open(team_file) as f:
                     data = json.load(f)
                     return data.get("shortName") or data.get("name") or str(team_id)
-            except:
+            except Exception:
                 pass
-
-        # Prova dai match cache (campo players)
-        for fname in os.listdir(FD_CACHE_DIR):
-            if fname.endswith("_matches.json") and not fname.startswith("player_") and not fname.startswith("team_"):
-                cache = self._load_fd_cache(fname.replace("_matches.json", ""))
-                for mid, detail in cache.items():
-                    players = detail.get("players", {})
-                    for pid, pinfo in players.items():
-                        if pinfo.get("team_id") == team_id:
-                            # Abbiamo trovato la squadra ma non il nome team — non utile
-                            pass
-                break  # solo primo file per velocità
-
-        return str(team_id)
+        from scraper.standings import saved_team_name
+        return saved_team_name(team_id) or str(team_id)
 
     # ─────────────────────────────────────────────
     # get_head_to_head — FD match cache (zero API)
@@ -873,7 +873,9 @@ class SportmonksClient:
             return None
         try:
             clean_id = str(team_id).replace("sm_", "").replace("fd_", "")
-            team_name = self._resolve_team_name(int(clean_id))
+            # Nome intero: con quello corto ("Man City") la ricerca finiva su uno stadio di New York
+            from scraper.standings import saved_team_name
+            team_name = saved_team_name(int(clean_id)) or self._resolve_team_name(int(clean_id))
 
             # Cerca nel dict statico
             venue = VENUE_COORDS.get(team_name)

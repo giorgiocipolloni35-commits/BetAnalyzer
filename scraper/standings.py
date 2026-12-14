@@ -92,3 +92,17 @@ def load_standings(code, refresh=False):
     if age >= FRESH_SECONDS:
         _refresh_in_background(code)
     return usable
+
+
+# Ordine: i campionati prima della Champions, dove le stesse squadre compaiono di nuovo
+_CODES = ("SA", "PL", "PD", "BL1", "FL1", "DED", "ELC", "PPL", "BSA", "CL")
+
+
+def saved_league_of(team_id):
+    """Codice del campionato di una squadra, dalle classifiche già salvate."""
+    return next((c for c in _CODES if team_id in _read(c)[0]), None)
+
+
+def saved_team_name(team_id):
+    code = saved_league_of(team_id)
+    return _read(code)[0][team_id]["name"] if code else None
