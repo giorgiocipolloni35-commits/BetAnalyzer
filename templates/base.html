@@ -156,7 +156,7 @@ document.querySelectorAll('#mobileNav .nav-link').forEach(a => {
         let html = '';
 
         // Probability big
-        const probClass = data.probability >= 40 ? 'prob-high' : data.probability >= 25 ? 'prob-mid' : 'prob-low';
+        const probClass = data.prob_class ? data.prob_class : data.probability >= 40 ? 'prob-high' : data.probability >= 25 ? 'prob-mid' : 'prob-low';
         html += '<div class="pm-prob-big ' + probClass + '">' + data.probability + '%</div>';
 
         // Badges

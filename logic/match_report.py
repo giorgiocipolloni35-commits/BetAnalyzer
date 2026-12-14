@@ -341,7 +341,7 @@ def to_html(r, site_url=""):
                          _good(_num(odds), odds >= _fair(p)) if odds else "–"])
         if rows:
             cards += _team(team) + _table(["Giocatore", "Prob.", "Quota giusta", "Quota media"], rows)
-    note = "Quota giusta = 100 diviso la probabilità del modello."
+    note = "Probabilità corrette su due stagioni di partite vere. Quota giusta = 100 diviso la probabilità."
     note += (" Quota media dei bookmaker inglesi, in verde se è più alta di quella giusta: Snai può essere diversa."
              if has_odds else " Le quote dei bookmaker non sono disponibili per questa partita.")
     body += _section("🟨 Cartellini", cards, note)
@@ -351,7 +351,8 @@ def to_html(r, site_url=""):
         [[_cell(" + ".join(p["player"] for p in x["players"]), f"{x['team']} · {_pair_note(x)}"),
           f"<b>{_num(x['prob'], 1)}%</b>", _num(x["fair_odds"], 1) if x.get("fair_odds") else "–"] for x in r["pairs"]]
     ) if r["pairs"] else "", "Cartellino a tutti e due, contando anche quello di chi entra al loro posto. "
-                             "Vale solo se la regola della tua giocata è questa.")
+                             "Vale solo se la regola della tua giocata è questa, e se chi parte in panchina poi entra: "
+                             "succede circa 6 volte su 10.")
 
     goals = ""
     for team, picks, _ in _sides(r, "scorers"):

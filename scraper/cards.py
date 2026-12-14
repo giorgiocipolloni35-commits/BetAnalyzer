@@ -65,6 +65,25 @@ def _load_tm_positions() -> dict:
         return {}
 
 
+# ── Correzione sui dati veri ──
+# I moltiplicatori del modello si sommano e allargano troppo le percentuali: chi era
+# dato al 40% veniva ammonito una volta su quattro, chi era dato al 7% una su otto.
+# Valori calcolati rigiocando 2024/25 e 2025/26 di SA, PL, PD, BL1, FL1, DED, PPL
+# (78.000 titolari, 26.000 subentrati; archivio Transfermarkt) e verificati provando
+# su una stagione la correzione calcolata sull'altra. logit(vera) = a + b * logit(modello)
+CALIBRATION_STARTER = (-0.913, 0.415)
+CALIBRATION_BENCH = (-1.747, 0.326)   # chi parte in panchina, quando entra
+# Segna le previsioni nel registro: il Backtest non mescola quelle di prima
+CARD_MODEL = 2
+
+
+def calibrate(raw, starter=True):
+    """Probabilità vera di prendere un cartellino, dato il numero grezzo del modello."""
+    a, b = CALIBRATION_STARTER if starter else CALIBRATION_BENCH
+    raw = min(max(raw, 0.001), 0.999)
+    return 1.0 / (1.0 + math.exp(-(a + b * math.log(raw / (1.0 - raw)))))
+
+
 class CardAnalyzer:
 
     def __init__(self, api_key: str):
@@ -472,6 +491,8 @@ class CardAnalyzer:
                 if adjusted_prob < 0.05:
                     continue
 
+                raw_prob = adjusted_prob
+                adjusted_prob = calibrate(raw_prob)
                 score = round(adjusted_prob * 100)
                 team_name = team_names.get(p["team_id"], "?")
 
@@ -491,7 +512,9 @@ class CardAnalyzer:
                     "yellows_prev": p.get("yellows_prev", 0),
                     "matches_prev": p.get("matches_prev", 0),
                     "probability": score,
-                    "adjusted_prob": round(adjusted_prob, 2),
+                    "adjusted_prob": round(adjusted_prob, 4),
+                    "probability_bench": round(calibrate(raw_prob, starter=False) * 100),
+                    "model": CARD_MODEL,
                     "diffidato": is_diffidato,
                     "yellows_season": player_yellows_season,
                     "is_underdog": underdog_mult > 1.0,
@@ -513,7 +536,7 @@ class CardAnalyzer:
                     "avg_minutes": p.get("avg_minutes"),
                 })
 
-            picks.sort(key=lambda x: x["probability"], reverse=True)
+            picks.sort(key=lambda x: x["adjusted_prob"], reverse=True)
 
             # Determine which team is the underdog
             underdog_team = None

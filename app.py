@@ -1737,7 +1737,7 @@ def api_multipla(league_key):
                 cards_data = ca.analyze_league(league_key)
                 for match in cards_data.get("matches", [])[:15]:
                     for p in match.get("top_picks", [])[:3]:
-                        if p["probability"] >= 30:
+                        if p["probability"] >= 22:  # probabilità corrette: i più a rischio stanno fra 22 e 35
                             diff_flag = " ⚠DIFF" if p.get("diffidato") else ""
                             all_picks.append({
                                 "source": "cartellini",
@@ -2196,11 +2196,13 @@ def _mark_absent_players(matches_data, league_key: str = ""):
                         pick["lineup_status"] = "starter"
                     elif _in_set(player_low, bench):
                         pick["lineup_status"] = "bench"
-                        # In panchina: se entra gioca circa un terzo della partita,
-                        # quindi la probabilità di cartellino scende in proporzione
+                        # In panchina: se entra gioca circa un terzo della partita, quindi la
+                        # probabilità scende. Per i cartellini c'è il valore misurato sui dati veri
                         if pick.get("probability") is not None and "probability_full" not in pick:
                             pick["probability_full"] = pick["probability"]
-                            pick["probability"] = round(pick["probability"] * 0.3)
+                            bench_prob = pick.get("probability_bench")
+                            pick["probability"] = (bench_prob if bench_prob is not None
+                                                   else round(pick["probability"] * 0.3))
                     elif len(starters) >= 11:
                         # Distinta ufficiale completa e il giocatore non c'è
                         pick["lineup_status"] = "out"

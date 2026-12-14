@@ -5,7 +5,8 @@
 <section class="rigori-page">
     <div class="rigori-header">
         <h1 class="rigori-title">🟨 Analisi Cartellini Gialli</h1>
-        <p class="rigori-desc">Giocatori con alta probabilità di ammonizione, incrociati con la severità dell'arbitro designato.</p>
+        <p class="rigori-desc">Giocatori con alta probabilità di ammonizione, incrociati con la severità dell'arbitro designato.
+            La probabilità vale se il giocatore parte titolare ed è corretta su due stagioni di partite vere: un titolare medio è al 17%, sopra il 25% è tra i più a rischio.</p>
     </div>
 
     <div class="rigori-controls">
@@ -186,7 +187,7 @@ function _formatDate(isoStr) {
                     html += '<span class="prob-badge" style="background:transparent;color:var(--text-muted)">Prob.</span>';
                     html += '</div>';
                     m.top_picks.forEach(function(p, i) {
-                        const probClass = p.probability >= 40 ? 'prob-high' : p.probability >= 25 ? 'prob-mid' : 'prob-low';
+                        const probClass = p.probability >= 25 ? 'prob-high' : p.probability >= 20 ? 'prob-mid' : 'prob-low';
                         const loc = p.is_home ? '🏠' : '✈️';
                         var diffBadge = p.diffidato ? ' <span class="cards-diffida-badge">⚠ DIFFIDATO</span>' : '';
                         var underdogIcon = p.is_underdog ? ' 🛡' : '';
@@ -246,6 +247,7 @@ function _formatDate(isoStr) {
                         var modalData = {
                             player: p.player,
                             probability: p.probability,
+                            prob_class: probClass,
                             position: p.position ? _shortPos(p.position) : '',
                             team: p.team,
                             is_home: p.is_home,
