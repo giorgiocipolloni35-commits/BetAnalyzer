@@ -201,7 +201,9 @@ def load_data(force: bool = False, source: str = "sofascore"):
             if force:
                 cache_dir = Path(__file__).parent / "cache"
                 for f in cache_dir.glob("*.json"):
-                    f.unlink(missing_ok=True)
+                    # Le quote cartellini costano richieste del piano mensile: restano
+                    if not f.name.startswith(("card_odds_", "card_events_")):
+                        f.unlink(missing_ok=True)
                 logger.info("Cache svuotata")
 
             # Source primaria: Sofascore (via SportmonksClient drop-in)

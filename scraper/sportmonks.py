@@ -17,6 +17,7 @@ import threading
 import time
 import requests
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, date
 from difflib import SequenceMatcher
 from models.match import Match, BookmakerOdds
@@ -579,22 +580,18 @@ class SportmonksClient:
             m.away_id = fd_team_id(m.away_team, teams)
 
     def _add_sofascore_odds(self, matches: list[Match]):
-        odds_count = 0
-        for i, match in enumerate(matches):
+        def fetch(match):
             try:
-                eid = int(match.id.replace("ss_", ""))
-                odds = self._fetch_sofascore_odds(eid)
+                odds = self._fetch_sofascore_odds(int(match.id.replace("ss_", "")))
                 if odds:
                     match.odds = [odds]
-                    odds_count += 1
             except Exception as e:
                 logger.warning(f"Odds error event {match.id}: {e}")
+            time.sleep(0.5)  # 3 alla volta con una pausa: Sofascore blocca chi chiede troppo in fretta
 
-            # Rate limit: ~1 req/sec
-            if i < len(matches) - 1:
-                time.sleep(1)
-
-        logger.info(f"Quote recuperate per {odds_count}/{len(matches)} partite")
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(fetch, matches))
+        logger.info(f"Quote recuperate per {sum(bool(m.odds) for m in matches)}/{len(matches)} partite")
 
     # ─────────────────────────────────────────────
     # get_standings — FD standings

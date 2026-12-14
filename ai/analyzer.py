@@ -8,12 +8,15 @@ import json
 import requests
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from openai import OpenAI
 from models.match import Match, Recommendation
 from scraper.penalties import PenaltyAnalyzer
 
 
 logger = logging.getLogger(__name__)
+
+AI_PARALLEL = 6  # partite analizzate insieme dalla dashboard
 
 
 def get_openrouter_balance(api_key: str) -> dict:
@@ -592,6 +595,8 @@ def analyze_all(matches: list[Match], api_key: str, model: str,
             lk = _league_key_from_name(match.league)
             if lk and lk not in leagues_seen:
                 leagues_seen.add(lk)
+                if standings_cache.get(f"{match.league_id}_{match.season_id}"):
+                    continue  # già presa sopra: ogni richiesta conta (10 al minuto)
                 st = football_data_client.get_standings(lk)
                 if st:
                     standings_cache[f"fd_{lk}"] = st
@@ -663,14 +668,11 @@ def analyze_all(matches: list[Match], api_key: str, model: str,
         except Exception as e:
             logger.warning(f"Modello statistico non disponibile: {e}")
 
-    for i, match in enumerate(matches):
-        has_odds = bool(match.odds)
-        if not has_odds:
+    # Prima i dati di tutte le partite, in fila (sono già in memoria); poi l'AI
+    jobs = []
+    for match in matches:
+        if not match.odds:
             logger.info(f"Nessuna quota per {match.home_team} vs {match.away_team} — analisi senza quote")
-        label = f"{match.home_team} vs {match.away_team}"
-        logger.info(f"[{i+1}/{total}] Analizzo: {label}")
-        if on_progress:
-            on_progress(i + 1, total, label)
 
         standings = None
         form_home = None
@@ -691,11 +693,20 @@ def analyze_all(matches: list[Match], api_key: str, model: str,
                 form_home = form_home or football_data_client.get_team_form(match.home_team, lk, limit=5)
                 form_away = form_away or football_data_client.get_team_form(match.away_team, lk, limit=5)
 
-        match.recommendations = analyze_match(
-            match, client, model,
-            standings=standings, form_home=form_home, form_away=form_away,
-            model_probs=model_probs_by_match.get(match.id),
-        )
+        jobs.append((match, {"standings": standings, "form_home": form_home, "form_away": form_away,
+                             "model_probs": model_probs_by_match.get(match.id)}))
+
+    # L'attesa è quasi tutta la risposta dell'AI (circa 12 secondi a partita):
+    # più partite insieme, stesso numero di richieste e stesso costo
+    with ThreadPoolExecutor(max_workers=AI_PARALLEL) as pool:
+        futures = {pool.submit(analyze_match, m, client, model, **data): m for m, data in jobs}
+        for done, future in enumerate(as_completed(futures), 1):
+            match = futures[future]
+            match.recommendations = future.result()
+            label = f"{match.home_team} vs {match.away_team}"
+            logger.info(f"[{done}/{total}] Analizzata: {label}")
+            if on_progress:
+                on_progress(done, total, label)
 
     return matches
 

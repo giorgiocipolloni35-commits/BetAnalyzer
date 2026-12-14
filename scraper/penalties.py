@@ -29,8 +29,9 @@ BASE_URL = "https://api.football-data.org/v4"
 CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "penalties")
 
 _SEASON_IDS_MEMO = {}  # codice campionato -> (istante, id partite della stagione in corso)
-# Elenco partite completo per campionato, 1 minuto: più pagine chiedono la stessa lista di seguito
+# Elenco partite completo per campionato, 3 minuti: più pagine chiedono la stessa lista di seguito
 _MATCH_LIST_MEMO = {}
+_STANDINGS_MEMO = {}  # endpoint classifica -> (istante, risposta), 10 minuti
 
 
 def season_ids(league_code):
@@ -107,7 +108,7 @@ class PenaltyAnalyzer:
             rest = {k: v for k, v in params.items() if k != "status"}
             key = (endpoint, tuple(sorted(rest.items())))
             hit = _MATCH_LIST_MEMO.get(key)
-            if hit and time.time() - hit[0] < 60:
+            if hit and time.time() - hit[0] < 180:
                 data = hit[1]
             else:
                 data = self._get(endpoint, rest or None)
@@ -116,12 +117,21 @@ class PenaltyAnalyzer:
                 _MATCH_LIST_MEMO[key] = (time.time(), data)
             return dict(data, matches=[m for m in data.get("matches", []) if m.get("status") in wanted])
 
+        is_standings = endpoint.endswith("/standings") and not params
+        if is_standings:
+            hit = _STANDINGS_MEMO.get(endpoint)
+            if hit and time.time() - hit[0] < 600:
+                return hit[1]
+
         url = f"{BASE_URL}{endpoint}"
         for attempt in range(3):
             try:
                 resp = requests.get(url, headers=self.headers, params=params, timeout=30)
                 if resp.status_code == 200:
-                    return resp.json()
+                    data = resp.json()
+                    if is_standings:
+                        _STANDINGS_MEMO[endpoint] = (time.time(), data)
+                    return data
                 if resp.status_code == 429:
                     wait = int(resp.headers.get("Retry-After", 60))
                     logger.warning(f"Rate limited, waiting {wait}s (attempt {attempt+1}/3)")
