@@ -208,32 +208,8 @@ class OddsAPIClient:
                     odds_obj.gg = outcomes.get("Yes")
                     odds_obj.ng = outcomes.get("No")
 
-            # Stima mercati mancanti da Over/Under 2.5
-            if odds_obj.over25 and odds_obj.under25:
-                p_over25 = 1 / odds_obj.over25
-                p_under25 = 1 / odds_obj.under25
-                margin = p_over25 + p_under25
-                fair_over25 = p_over25 / margin
-                fair_under25 = p_under25 / margin
-
-                if not odds_obj.over15:
-                    # O1.5 ~ O2.5 prob + ~20% (quasi tutte le partite hanno 2+ gol)
-                    fair_o15 = min(0.95, fair_over25 + 0.20)
-                    odds_obj.over15 = round(1 / fair_o15, 2)
-                    odds_obj.under15 = round(1 / (1 - fair_o15), 2)
-
-                if not odds_obj.over35:
-                    # O3.5 ~ O2.5 prob - ~18%
-                    fair_o35 = max(0.08, fair_over25 - 0.18)
-                    odds_obj.over35 = round(1 / fair_o35, 2)
-                    odds_obj.under35 = round(1 / (1 - fair_o35), 2)
-
-                if not odds_obj.gg:
-                    # GG correlato a O2.5: GG ~ O2.5 prob + 5%
-                    fair_gg = min(0.90, fair_over25 + 0.05)
-                    odds_obj.gg = round(1 / fair_gg, 2)
-                    odds_obj.ng = round(1 / (1 - fair_gg), 2)
-
+            # I mercati che il bookmaker non dà restano vuoti. Prima GG/NG, Over 1.5 e 3.5
+            # venivano inventati dall'Over 2.5 e mostrati come quote vere, con finte value bet.
             match.odds.append(odds_obj)
 
         return match
