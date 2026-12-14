@@ -68,20 +68,26 @@ def _load_tm_positions() -> dict:
 # ── Correzione sui dati veri ──
 # I moltiplicatori del modello si sommano e allargano troppo le percentuali: chi era
 # dato al 40% veniva ammonito una volta su quattro, chi era dato al 7% una su otto.
+# Chi gioca in una squadra favorita prende meno cartellini: oltre il 45% di probabilità
+# di vittoria il rischio scende, e sopra il 75% è circa un terzo più basso.
 # Valori calcolati rigiocando 2024/25 e 2025/26 di SA, PL, PD, BL1, FL1, DED, PPL
 # (78.000 titolari, 26.000 subentrati; archivio Transfermarkt) e verificati provando
-# su una stagione la correzione calcolata sull'altra. logit(vera) = a + b * logit(modello)
-CALIBRATION_STARTER = (-0.913, 0.415)
-CALIBRATION_BENCH = (-1.747, 0.326)   # chi parte in panchina, quando entra
-# Segna le previsioni nel registro: il Backtest non mescola quelle di prima
-CARD_MODEL = 2
+# su una stagione la correzione calcolata sull'altra.
+# logit(vera) = a + b * logit(modello) + c * max(0, vittoria - 0,45)
+CALIBRATION_STARTER = (-0.882, 0.399, -1.191)
+CALIBRATION_BENCH = (-1.708, 0.317, -1.209)   # chi parte in panchina, quando entra
+FAVORITE_FROM = 0.45
+# Segna le previsioni nel registro: 2 = corrette sui dati veri, 3 = anche con la squadra favorita
+CARD_MODEL = 3
 
 
-def calibrate(raw, starter=True):
-    """Probabilità vera di prendere un cartellino, dato il numero grezzo del modello."""
-    a, b = CALIBRATION_STARTER if starter else CALIBRATION_BENCH
+def calibrate(raw, starter=True, win_prob=None):
+    """Probabilità vera di prendere un cartellino, dato il numero grezzo del modello
+    e la probabilità che la sua squadra vinca (None = non si sa: effetto medio)."""
+    a, b, c = CALIBRATION_STARTER if starter else CALIBRATION_BENCH
     raw = min(max(raw, 0.001), 0.999)
-    return 1.0 / (1.0 + math.exp(-(a + b * math.log(raw / (1.0 - raw)))))
+    favorite = 0.05 if win_prob is None else max(0.0, win_prob - FAVORITE_FROM)
+    return 1.0 / (1.0 + math.exp(-(a + b * math.log(raw / (1.0 - raw)) + c * favorite)))
 
 
 class CardAnalyzer:
@@ -229,6 +235,9 @@ class CardAnalyzer:
             "Centre-Forward": 0.90, "Attacker": 0.90, "ATT": 0.90, "Offence": 0.90,
             "Goalkeeper": 0.30,
         }
+
+        # Probabilità di vittoria: dalle quote salvate, altrimenti dal modello dei risultati
+        win_probs = self._win_probs(league_key)
 
         # Process scheduled matches
         match_results = []
@@ -492,7 +501,8 @@ class CardAnalyzer:
                     continue
 
                 raw_prob = adjusted_prob
-                adjusted_prob = calibrate(raw_prob)
+                win_prob = win_probs.get((home_id, away_id), (None, None))[0 if is_home_team else 1]
+                adjusted_prob = calibrate(raw_prob, win_prob=win_prob)
                 score = round(adjusted_prob * 100)
                 team_name = team_names.get(p["team_id"], "?")
 
@@ -513,7 +523,7 @@ class CardAnalyzer:
                     "matches_prev": p.get("matches_prev", 0),
                     "probability": score,
                     "adjusted_prob": round(adjusted_prob, 4),
-                    "probability_bench": round(calibrate(raw_prob, starter=False) * 100),
+                    "probability_bench": round(calibrate(raw_prob, starter=False, win_prob=win_prob) * 100),
                     "model": CARD_MODEL,
                     "diffidato": is_diffidato,
                     "yellows_season": player_yellows_season,
@@ -564,6 +574,18 @@ class CardAnalyzer:
         match_results.sort(key=lambda x: x.get("utcDate") or "")
 
         return {"matches": match_results}
+
+    def _win_probs(self, league_key) -> dict:
+        """{(casa, ospiti): (probabilità vittoria casa, probabilità vittoria ospiti)}"""
+        try:
+            from scraper.correct_score import CorrectScoreAnalyzer
+            cs = object.__new__(CorrectScoreAnalyzer)
+            cs.pa = self.pa  # stessi dati già caricati, nessuna richiesta in più
+            return {(m["home_id"], m["away_id"]): (m["aggregates"]["home_win"] / 100, m["aggregates"]["away_win"] / 100)
+                    for m in cs.analyze_league(league_key).get("matches", [])}
+        except Exception as e:
+            logger.warning("Cartellini, probabilità di vittoria non disponibili: %s", e)
+            return {}
 
     # Peso della stagione scorsa nella media gialli/partita: conta, ma meno
     PREV_SEASON_WEIGHT = 0.5
