@@ -817,13 +817,11 @@ class BetAnalyzerWorker:
         from scraper.cards import CardAnalyzer
         from scraper.scorers import ScorerAnalyzer
         from scraper.correct_score import CorrectScoreAnalyzer
-        from scraper.halftime import HalfTimeAnalyzer
         cards = analyzer("cartellini", lambda: CardAnalyzer(fd_key).analyze_league(league_key, top=60))
         scorers = analyzer("marcatori", lambda: ScorerAnalyzer(fd_key).analyze_league(league_key, top=60))
         score_model = analyzer("risultato", lambda: CorrectScoreAnalyzer(fd_key).analyze_league(league_key))
         if score_model and m_dict.get("odds"):
             score_model = part("stime dalle quote", lambda: CorrectScoreAnalyzer(fd_key).with_odds(score_model, m_dict["odds"]), score_model)
-        halves = analyzer("primo tempo", lambda: HalfTimeAnalyzer(fd_key).analyze_league(league_key))
         if cards:
             from scraper.card_odds import add_card_odds
             part("quote cartellini", lambda: add_card_odds([cards], league_key, os.getenv("ODDS_API_KEY", "")))
@@ -865,13 +863,13 @@ class BetAnalyzerWorker:
                 for s, n in (("home", home), ("away", away))})
 
         def half_rows():
-            a = halves.get("analysis") or {}
-            top = sorted((a.get("htft_distribution") or {}).items(), key=lambda x: -x[1])[:3]
+            # Dalle stesse stime della tabella della partita (quote comprese)
+            from logic.market_probs import halves
+            a = halves(score_model["aggregates"])
+            top = sorted(a["htft"].items(), key=lambda x: -x[1])[:3]
             rows = [(f"Primo tempo / finale {label}", f"{pct:.0f}%") for label, pct in top]
-            for label, key in (("Gol di entrambe nel primo tempo", "gg_ht_pct"),
-                               ("Gol di entrambe nel secondo tempo", "gg_st_pct")):
-                if a.get(key) is not None:
-                    rows.append((label, f"{a[key]:.0f}%"))
+            rows += [("Gol di entrambe nel primo tempo", f"{a['gg_ht']:.0f}%"),
+                     ("Gol di entrambe nel secondo tempo", f"{a['gg_st']:.0f}%")]
             return rows
 
         from zoneinfo import ZoneInfo

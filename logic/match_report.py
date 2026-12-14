@@ -370,7 +370,7 @@ def to_html(r, site_url=""):
                          "del nostro modello. In verde una quota almeno il 5% sopra la stima: controlla che sia ancora quella.")
     if r.get("halves"):
         body += _section("⏱ Primo e secondo tempo", _table(["Esito", "Prob."], [[escape(a), f"<b>{b}</b>"] for a, b in r["halves"]]),
-                         "Calcolo separato dalla tabella qui sopra: i numeri possono non coincidere.")
+                         "Calcolate dalle stesse stime della tabella qui sopra.")
 
     teams = ""
     for team, people, side in _sides(r, "lineups"):

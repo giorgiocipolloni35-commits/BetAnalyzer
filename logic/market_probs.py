@@ -185,3 +185,45 @@ def find_match(home, away, utc_date, matches):
 def find_odds(home, away, utc_date, matches):
     m = find_match(home, away, utc_date, matches)
     return m.odds if m else []
+
+
+# ── Primo tempo / finale ──
+# Prima venivano dalle percentuali di 7-8 partite per squadra e sbagliavano più di una
+# percentuale fissa: X/1 dato al 40% o più usciva il 19% delle volte. Ora dagli stessi
+# gol attesi della tabella 1X2. Valori dalle 9.447 partite (2022/23-2025/26, 7 campionati).
+HALF_SHARE = 0.41          # parte dei gol attesi nel primo tempo, nel conto primo tempo/finale
+HTFT_FIX = {"1/1": 1.0, "1/X": 1.147, "1/2": 1.23, "X/1": 0.916, "X/X": 1.001,
+            "X/2": 0.957, "2/1": 1.206, "2/X": 1.122, "2/2": 0.979}
+GG_HALF_FIX = (1.174, 0.937)  # gol di entrambe nel primo e nel secondo tempo
+
+
+def _goal_diff(lam, mu):
+    out = {}
+    pa = [math.exp(-lam) * lam ** k / math.factorial(k) for k in range(10)]
+    pb = [math.exp(-mu) * mu ** k / math.factorial(k) for k in range(10)]
+    for i, x in enumerate(pa):
+        for j, y in enumerate(pb):
+            out[i - j] = out.get(i - j, 0) + x * y
+    return out
+
+
+def halves(agg):
+    """{"htft": {"1/1": %, ...}, "gg_ht": %, "gg_st": %} dalle stime 1X2 e Over della partita."""
+    p1, px, p2 = (agg[k] / 100 for k in ("home_win", "draw", "away_win"))
+    lam, mu = expected_goals(p1, p2, agg["over_25"] / 100)
+    sign = lambda d: "1" if d > 0 else "X" if d == 0 else "2"
+    htft = dict.fromkeys(HTFT_FIX, 0.0)
+    second = _goal_diff(lam * (1 - HALF_SHARE), mu * (1 - HALF_SHARE))
+    for a, v in _goal_diff(lam * HALF_SHARE, mu * HALF_SHARE).items():
+        for b, w in second.items():
+            htft[f"{sign(a)}/{sign(a + b)}"] += v * w
+    htft = {k: v * HTFT_FIX[k] for k, v in htft.items()}
+    for end, p in zip("1X2", (p1, px, p2)):  # il finale resta quello della tabella 1X2
+        total = sum(v for k, v in htft.items() if k[2] == end)
+        for k in htft:
+            if k[2] == end:
+                htft[k] *= p / total
+    both = lambda share: (1 - math.exp(-lam * share)) * (1 - math.exp(-mu * share))
+    return {"htft": {k: round(100 * v, 1) for k, v in htft.items()},
+            "gg_ht": round(min(100 * both(HALF_SHARE) * GG_HALF_FIX[0], 95), 1),
+            "gg_st": round(min(100 * both(1 - HALF_SHARE) * GG_HALF_FIX[1], 95), 1)}

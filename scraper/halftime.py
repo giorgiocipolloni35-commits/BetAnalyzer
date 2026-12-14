@@ -114,6 +114,10 @@ class HalfTimeAnalyzer:
             else:
                 return {"matches": [], "error": "Nessuna partita programmata"}
 
+        # Stime della partita (dalle quote se ci sono): le percentuali di 7-8 partite per
+        # squadra sbagliavano più di una percentuale fissa
+        models = self._match_models(league_key)
+
         # Build referee HT/FT stats from cache
         ref_stats = self._build_referee_htft_stats(cache)
 
@@ -134,7 +138,8 @@ class HalfTimeAnalyzer:
             h_stats = team_stats.get(home_id)
             a_stats = team_stats.get(away_id)
 
-            if not h_stats or not a_stats:
+            agg = models.get((home_id, away_id))
+            if not h_stats or not a_stats or not agg:
                 continue
 
             # Combine home/away analysis
@@ -144,6 +149,7 @@ class HalfTimeAnalyzer:
                 team_names.get(away_id, away.get("name", "?")),
                 team_positions.get(home_id, 0),
                 team_positions.get(away_id, 0),
+                agg,
             )
 
             # Referee info for this match
@@ -176,6 +182,18 @@ class HalfTimeAnalyzer:
         )
 
         return {"matches": match_results}
+
+    def _match_models(self, league_key) -> dict:
+        """{(casa, ospiti): stime 1X2/Over/GG} dal modello dei risultati, con gli stessi dati."""
+        try:
+            from scraper.correct_score import CorrectScoreAnalyzer
+            cs = object.__new__(CorrectScoreAnalyzer)
+            cs.pa = self.pa
+            return {(m["home_id"], m["away_id"]): m["aggregates"]
+                    for m in cs.analyze_league(league_key).get("matches", [])}
+        except Exception as e:
+            logger.warning("Doppio tempo, stime della partita non disponibili: %s", e)
+            return {}
 
     def _build_referee_htft_stats(self, cache: dict) -> dict:
         """Build HT/FT stats per referee from historical matches."""
@@ -434,25 +452,18 @@ class HalfTimeAnalyzer:
             "recent_ggng": stats["recent_ggng"],
         }
 
-    def _analyze_matchup(self, h_stats, a_stats, h_name, a_name, h_pos, a_pos) -> dict:
-        """Combine home/away team stats to predict HT/FT and GG/NG outcomes."""
+    def _analyze_matchup(self, h_stats, a_stats, h_name, a_name, h_pos, a_pos, agg) -> dict:
+        """Probabilità dalle stime della partita; le statistiche di squadra solo come note."""
+        from logic.market_probs import halves
         predictions = []
         insights = []
 
         h_total = h_stats["total"] or 1
         a_total = a_stats["total"] or 1
-        h_home = h_stats["home_matches"] or 1
-        a_away = a_stats["away_matches"] or 1
+        est = halves(agg)
 
         # ===== HT/FT PREDICTIONS =====
-        # Combine home team's home HT/FT with away team's away HT/FT
-        htft_scores = {}
-        for label in HTFT_LABELS:
-            h_pct = h_stats["htft_home"].get(label, 0) / h_home
-            a_pct = a_stats["htft_away"].get(label, 0) / a_away
-            # Weighted average (60% home, 40% away since home advantage matters)
-            combined = h_pct * 0.6 + a_pct * 0.4
-            htft_scores[label] = round(combined * 100, 1)
+        htft_scores = est["htft"]
 
         # Sort and pick top predictions
         htft_sorted = sorted(htft_scores.items(), key=lambda x: x[1], reverse=True)
@@ -467,28 +478,12 @@ class HalfTimeAnalyzer:
                 })
 
         # ===== GG/NG PREDICTIONS =====
-        # GG/NG primo tempo
-        h_gg_ht = h_stats["gg_ht"] / h_total
-        a_gg_ht = a_stats["gg_ht"] / a_total
-        gg_ht_combined = round((h_gg_ht * 0.5 + a_gg_ht * 0.5) * 100, 1)
-
-        # GG/NG secondo tempo
-        h_gg_st = h_stats["gg_st"] / h_total
-        a_gg_st = a_stats["gg_st"] / a_total
-        gg_st_combined = round((h_gg_st * 0.5 + a_gg_st * 0.5) * 100, 1)
-
-        # GG/NG finale
-        h_gg_ft = h_stats["gg_ft"] / h_total
-        a_gg_ft = a_stats["gg_ft"] / a_total
-        gg_ft_combined = round((h_gg_ft * 0.5 + a_gg_ft * 0.5) * 100, 1)
-
-        # GG/NG combo HT+ST
-        ggng_scores = {}
-        for label in GGNG_LABELS:
-            h_pct = h_stats["ggng_home"].get(label, 0) / h_home
-            a_pct = a_stats["ggng_away"].get(label, 0) / a_away
-            combined = h_pct * 0.5 + a_pct * 0.5
-            ggng_scores[label] = round(combined * 100, 1)
+        gg_ht_combined = est["gg_ht"]
+        gg_st_combined = est["gg_st"]
+        gg_ft_combined = round(agg["gg"], 1)
+        gg_ht_both = min(gg_ht_combined, gg_ft_combined)  # gol di entrambe nel primo tempo = GG anche alla fine
+        ggng_scores = {"GG/GG": gg_ht_both, "GG/NG": 0.0,
+                       "NG/GG": round(gg_ft_combined - gg_ht_both, 1), "NG/NG": round(100 - gg_ft_combined, 1)}
 
         ggng_sorted = sorted(ggng_scores.items(), key=lambda x: x[1], reverse=True)
         for label, pct in ggng_sorted:
