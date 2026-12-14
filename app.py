@@ -2061,9 +2061,6 @@ def _mark_absent_players(matches_data, league_key: str = ""):
                 (a["player"].lower(), a.get("reason", "Assente"))
             )
 
-    if not fd_suspended and not tm_injured_by_team and not db_absent_by_name:
-        return
-
     # ── Apply to picks ──
     def _fuzzy_player_match(player_low: str, absent_name: str) -> bool:
         if absent_name in player_low or player_low in absent_name:
