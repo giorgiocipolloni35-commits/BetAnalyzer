@@ -1009,6 +1009,12 @@ class BetAnalyzerWorker:
             log = json.dumps({"model": model, "prompt": prompt, "lineups_status": status}, ensure_ascii=False)
             self.log_alert_sent(alert_id, home, away, m_dict["league"], m_dict["match_date"], text, ai_prompt_json=log)
             logger.info(f"✅ Alert inviato con successo per {home}-{away}")
+            # Avviso breve sul telefono, solo con le formazioni ufficiali
+            from logic import telegram
+            if report["official"] and telegram.enabled():
+                msg = mr.telegram_text(report, SITE_URL)
+                if msg and telegram.send(msg):
+                    logger.info("📱 Avviso Telegram inviato")
         else:
             logger.warning(f"⚠️ Alert non inviato a tutti per {home}-{away}")
 

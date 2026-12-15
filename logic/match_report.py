@@ -327,6 +327,30 @@ def _good(text, good):
     return f'<b style="color:#4ade80;">{text}</b>' if good else text
 
 
+def telegram_text(r, site_url="", top=5):
+    """Messaggio breve per il telefono: i titolari più a rischio di giallo della partita."""
+    picks = sorted(r["cards"]["home"] + r["cards"]["away"], key=lambda p: -p["probability"])[:top]
+    if not picks:
+        return ""
+    lines = [f"🟨 <b>{escape(r['home'])} - {escape(r['away'])}</b> · {escape(r['date'])} · formazioni ufficiali"]
+    for i, p in enumerate(picks, 1):
+        bits = [f"{p['probability']}%", f"giusta {_num(_fair(p))}"]
+        odds = p.get("card_odds")
+        if odds:
+            bits.append(f"media {_num(odds)}" + (" ✅" if odds >= _fair(p) else ""))
+        line = f"{i}. <b>{escape(p['player'])}</b> ({escape(p.get('team') or '')}) " + " · ".join(bits)
+        if p.get("diffidato"):
+            line += " · ⚠ diffidato"
+        if p.get("matchup"):
+            line += f"\n    di fronte {escape(p['matchup']['name'])}, {_num(p['matchup']['fouled_pg'], 1)} falli subiti ogni 90'"
+        lines.append(line)
+    lines.append("✅ = quota media dei bookmaker inglesi sopra quella giusta. Snai può essere diversa: "
+                 "controlla con la schedina.")
+    if site_url:
+        lines.append(f"{site_url}/cartellini")
+    return "\n".join(lines)
+
+
 def to_html(r, site_url=""):
     body = ""
     if r.get("comment"):
