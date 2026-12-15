@@ -47,6 +47,9 @@
             <div>Probabilità che escano tutti: <b id="slip-prob"></b> · quota giusta <b id="slip-fair"></b></div>
             <label>Quota Snai della schedina <input id="slip-snai" type="text" inputmode="decimal" placeholder="es. 85"></label>
             <div id="slip-verdict" class="slip-verdict"></div>
+            <div class="slip-save">Puntata € <input id="slip-stake" type="text" inputmode="decimal" value="1">
+                <button type="button" id="slip-save" class="slip-btn">Registra in Le mie giocate</button>
+                <span id="slip-saved"></span></div>
             <div class="slip-note">Probabilità da titolare. Nella stessa partita i gialli di squadre opposte escono insieme
                 circa l'11% più spesso del semplice prodotto, quelli della stessa squadra circa il 6% meno
                 (prova su 4.685 partite 2024-26): la quota giusta ne tiene conto. Le quote Snai le scrivi tu; restano solo su questo dispositivo.</div>
@@ -297,7 +300,9 @@ function _formatDate(isoStr) {
                         html += '<span class="cards-pick-rank">' + (i + 1) + '</span>';
                         var slipKey = (m.home_team + '|' + m.away_team + '|' + p.player).replace(/"/g, '');
                         window._slipData[slipKey] = {player: p.player, team: p.team, home: !!p.is_home,
-                            match: m.home_team + ' - ' + m.away_team, prob: p.probability, odds: p.card_odds || null};
+                            match: m.home_team + ' - ' + m.away_team, prob: p.probability, odds: p.card_odds || null,
+                            home_team: m.home_team, away_team: m.away_team, match_date: m.utcDate,
+                            league: m.league_name || (select.value !== 'top10' ? select.options[select.selectedIndex].text.replace(/^\S+\s/, '') : '')};
                         html += '<button type="button" class="slip-add" data-slip="' + slipKey + '" title="Aggiungi alla schedina">+</button>';
                         html += '<span class="cards-pick-player">' + p.player + posLabel + diffBadge + absentBadge + lineupBadge + '</span>';
                         html += '<span class="cards-pick-team">' + loc + ' ' + p.team + underdogIcon + '</span>';
@@ -401,6 +406,7 @@ function _formatDate(isoStr) {
         for (var i = 0; i < slip.length; i++) for (var j = i + 1; j < slip.length; j++)
             if (slip[i].match === slip[j].match) corr *= (slip[i].home === slip[j].home ? SAME_TEAM : OTHER_TEAM);
         p = Math.min(p * corr, 1);
+        lastProb = Math.round(p * 1e6) / 1e6;
         document.getElementById('slip-rows').innerHTML = rows;
         document.getElementById('slip-prob').textContent = (p * 100 < 1 ? fmt(p * 100, 2) : fmt(p * 100, 1)) + '%';
         document.getElementById('slip-fair').textContent = fmt(1 / p, 2);
@@ -446,6 +452,24 @@ function _formatDate(isoStr) {
         var body = document.getElementById('slip-body'), hide = body.style.display !== 'none';
         body.style.display = hide ? 'none' : ''; this.textContent = hide ? 'mostra' : 'nascondi';
     });
+    var lastProb = null;
+    document.getElementById('slip-save').addEventListener('click', function() {
+        var q = num(document.getElementById('slip-snai').value), stake = parseFloat(String(document.getElementById('slip-stake').value).replace(',', '.'));
+        var out = document.getElementById('slip-saved');
+        if (!slip.length || !q) { out.textContent = 'Scrivi prima la quota Snai.'; return; }
+        var last = slip.reduce(function(a, x) { return (x.match_date || '') > (a.match_date || '') ? x : a; }, slip[0]);
+        fetch('/api/my-bets', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+            match_id: 'schedina', home_team: slip.length === 1 ? slip[0].home_team : slip.length + ' giocatori',
+            away_team: slip.length === 1 ? slip[0].away_team : 'schedina', league: slip.length === 1 ? slip[0].league : '',
+            match_date: last.match_date || new Date().toISOString(), bet_type: slip.length === 1 ? 'card' : 'card_multi',
+            player_name: slip.map(function(x) { return x.player; }).join(', '), odds: q, stake: stake || 0,
+            model_prob: lastProb,
+            legs: slip.map(function(x) { return {player: x.player, team: x.team, home_team: x.home_team,
+                away_team: x.away_team, match_date: x.match_date, league: x.league, prob: x.prob}; })
+        })}).then(function(r) { return r.json(); }).then(function(d) {
+            out.innerHTML = d.success ? '✅ Registrata. <a href="/my-bets">Le mie giocate</a>' : '⚠ Non registrata';
+        }).catch(function() { out.textContent = '⚠ Errore di connessione'; });
+    });
     window._renderSlip = renderSlip;
     if (window.innerWidth <= 768) {  // sul telefono parte chiusa: si apre con "mostra"
         document.getElementById('slip-body').style.display = 'none';
@@ -468,6 +492,10 @@ function _formatDate(isoStr) {
 .slip-total input { width:90px; margin-left:6px; }
 .slip-verdict.good, .slip-q.good { color:#4ade80; border-color:#16a34a; font-weight:600; }
 .slip-verdict.bad, .slip-q.bad { color:#f87171; border-color:#dc2626; font-weight:600; }
+.slip-save { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.slip-save input { width:50px !important; margin:0 !important; }
+.slip-btn { background:#4f46e5; color:#fff; border:none; border-radius:6px; padding:4px 10px; cursor:pointer; font-size:.8rem; }
+.slip-save a { color:#a78bfa; }
 .slip-note { color:#64748b; font-size:.72rem; line-height:1.4; }
 .slip-add { width:22px; height:22px; border-radius:50%; border:1px solid #475569; background:#1e293b; color:#e2e8f0;
             cursor:pointer; margin-right:6px; font-weight:700; line-height:18px; padding:0; flex-shrink:0; }

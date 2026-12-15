@@ -3940,7 +3940,9 @@ def api_save_bet():
         bet_type=data["bet_type"],
         player_name=data.get("player_name"),
         odds=float(data["odds"]),
-        stake=float(data.get("stake", 0))
+        stake=float(data.get("stake", 0)),
+        model_prob=float(data["model_prob"]) if data.get("model_prob") else None,
+        legs=data.get("legs") or None,
     )
     return jsonify({"success": True, "id": bet_id})
 

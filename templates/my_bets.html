@@ -283,6 +283,20 @@
         </div>
     </div>
 
+    <div class="glass-card" id="modelPanel" style="display:none; margin-bottom: 20px;">
+        <h3 style="margin: 0 0 12px 0; font-size: 15px; color: #a78bfa;">🎯 Modello contro realtà</h3>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px;">
+            <div class="stat-card"><div class="value" style="color:#94a3b8" id="mdlBets">-</div><div class="label">Giocate dalla schedina</div></div>
+            <div class="stat-card"><div class="value" id="mdlExpected">-</div><div class="label">Guadagno atteso</div></div>
+            <div class="stat-card"><div class="value" id="mdlReal">-</div><div class="label">Guadagno reale</div></div>
+        </div>
+        <div style="margin-top: 8px; font-size: 11px; color: #475569;">
+            Atteso = somma di puntata × (probabilità del modello × quota − 1) delle giocate chiuse.
+            Se nel tempo il reale resta molto sotto l'atteso, il modello sopravvaluta le giocate.
+            Con le multiple servono centinaia di giocate prima che il confronto dica qualcosa.
+        </div>
+    </div>
+
     <!-- Nuova Giocata -->
     <div class="glass-card">
         <h5 class="text-white mb-3" style="font-weight: 700;">Nuova Giocata</h5>
@@ -495,12 +509,23 @@ function renderStats(s) {
         document.getElementById('clvTracked').textContent = clv.total_tracked;
         document.getElementById('clvVerdict').textContent = clv.verdict || '';
     }
+
+    if (s.model_bets > 0) {
+        document.getElementById('modelPanel').style.display = 'block';
+        document.getElementById('mdlBets').textContent = s.model_bets;
+        [['mdlExpected', s.expected_profit], ['mdlReal', s.model_profit]].forEach(function(x) {
+            var el = document.getElementById(x[0]);
+            el.textContent = (x[1] >= 0 ? '+' : '') + x[1].toFixed(2) + '€';
+            el.style.color = x[1] >= 0 ? 'var(--accent-green)' : 'var(--accent-red)';
+        });
+    }
 }
 
 function getTypeBadge(type) {
     const map = {
         'goal': ['&#9917; Marcatore', 'type-goal'],
         'card': ['&#x1F7E8; Cartellino', 'type-card'],
+        'card_multi': ['&#x1F7E8; Schedina gialli', 'type-card'],
         '1': ['1 Casa', 'type-1x2'],
         'X': ['X Pareggio', 'type-1x2'],
         '2': ['2 Trasferta', 'type-1x2'],
@@ -532,7 +557,12 @@ function renderBets(bets) {
         const profitHtml = b.result !== 'pending'
             ? `<span class="${b.profit >= 0 ? 'profit-pos' : 'profit-neg'}" style="font-family: monospace; font-weight: 700;">${b.profit >= 0 ? '+' : ''}${b.profit.toFixed(2)}€</span>`
             : '';
-        const playerInfo = b.player_name ? `<div class="sub">${b.player_name}</div>` : '';
+        let playerInfo = b.player_name ? `<div class="sub">${b.player_name}</div>` : '';
+        if (b.model_prob) {
+            const ev = (b.model_prob * b.odds - 1) * 100;
+            playerInfo += `<div class="sub" style="color:${ev > 0 ? '#22c55e' : '#ef4444'}">modello ${(b.model_prob * 100).toFixed(b.model_prob < 0.01 ? 2 : 1).replace('.', ',')}% · atteso ${ev > 0 ? '+' : ''}${ev.toFixed(0)}%</div>`;
+        }
+        if (b.note) playerInfo += `<div class="sub" style="color:#94a3b8">${b.note}</div>`;
         const pendingActions = b.result === 'pending'
             ? `<button class="btn-sm btn-won" onclick="settleBet(${b.id}, 'won')">&#x2705; Vinta</button>
                <button class="btn-sm btn-lost" onclick="settleBet(${b.id}, 'lost')">&#x274C; Persa</button>`
@@ -549,7 +579,7 @@ function renderBets(bets) {
 
         return `<div class="bet-item">
             <div class="bet-match">
-                ${b.home_team} vs ${b.away_team}
+                ${b.bet_type === 'card_multi' ? 'Schedina · ' + b.home_team : b.home_team + ' vs ' + b.away_team}
                 ${playerInfo}
             </div>
             ${getTypeBadge(b.bet_type)}

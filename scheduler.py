@@ -133,6 +133,11 @@ def run_nightly():
         settle_pending()
     except Exception as e:
         logger.error(f"Chiusura previsioni error: {e}")
+    try:
+        from logic.backtest import settle_card_bets
+        settle_card_bets()
+    except Exception as e:
+        logger.error(f"Chiusura giocate cartellini error: {e}")
 
     # 4. Sofascore player stats (3 leagues per night, rotates through all 9)
     logger.info("[STEP 4] Sofascore player stats (3-league rotation)...")

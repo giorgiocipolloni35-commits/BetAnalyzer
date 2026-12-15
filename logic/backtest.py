@@ -43,11 +43,79 @@ def _parse_dt(value):
 # ─────────────────────────────────────────────
 # Chiusura delle previsioni
 # ─────────────────────────────────────────────
+class _Finder:
+    """Trova la partita finita su football-data (una richiesta per campionato)
+    e i suoi dettagli nella cache dei rigori: usata da previsioni e giocate."""
+
+    def __init__(self, pa=None):
+        from scraper.penalties import PenaltyAnalyzer
+        self.pa = pa or PenaltyAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY"))
+        self.finished, self.prev_finished, self.caches = {}, {}, {}
+
+    def finished_list(self, code):
+        if code not in self.finished:
+            data = self.pa._get(f"/competitions/{code}/matches", params={"status": "FINISHED"}) or {}
+            self.finished[code] = data.get("matches", [])
+        return self.finished[code]
+
+    def season_start(self, code):
+        """Inizio della stagione in corso (dalla prima partita della lista)."""
+        lst = self.finished_list(code)
+        sd = ((lst[0].get("season") or {}).get("startDate")) if lst else None
+        return _parse_dt(sd + "T00:00:00Z") if sd else None
+
+    def prev_finished_list(self, code):
+        """Stagione precedente: una richiesta per campionato, solo se serve."""
+        if code not in self.prev_finished:
+            start = self.season_start(code)
+            self.prev_finished[code] = []
+            if start:
+                data = self.pa._get(f"/competitions/{code}/matches",
+                                    params={"status": "FINISHED", "season": start.year - 1}) or {}
+                self.prev_finished[code] = data.get("matches", [])
+        return self.prev_finished[code]
+
+    def cache_for(self, code):
+        from scraper.penalties import CACHE_DIR
+        if code not in self.caches:
+            try:
+                with open(os.path.join(CACHE_DIR, f"{code}_matches.json")) as f:
+                    self.caches[code] = json.load(f)
+            except Exception:
+                self.caches[code] = {}
+        return self.caches[code]
+
+    def find(self, home, away, league, kickoff):
+        """(codice, partita) oppure None."""
+        from scraper.penalties import LEAGUE_CODES
+        from scraper.sofascore_details import _team_similarity
+        best, best_sim = None, 0.0
+        # Prima il campionato indicato ("Serie A" → italy_serie_a): di solito basta una richiesta
+        hint = (league or "").lower().replace(" ", "_")
+        ordered = sorted(LEAGUE_CODES.items(), key=lambda kv: not (hint and hint in kv[0]))
+        for league_key, code in ordered:
+            if code == "WC":
+                continue
+            # Partite di prima dell'inizio stagione: lista della stagione precedente
+            start = self.season_start(code)
+            candidates = (self.prev_finished_list(code) if (kickoff and start and kickoff < start)
+                          else self.finished_list(code))
+            for m in candidates:
+                mdt = _parse_dt(m.get("utcDate"))
+                if kickoff and mdt and abs((mdt - kickoff).total_seconds()) > 36 * 3600:
+                    continue
+                sim = (_team_similarity(home, m["homeTeam"].get("name", "")) +
+                       _team_similarity(away, m["awayTeam"].get("name", ""))) / 2
+                if sim > best_sim:
+                    best, best_sim = (code, m), sim
+            if best_sim >= 0.95:
+                break
+        return best if best and best_sim >= 0.75 else None
+
+
 def settle_pending(pa=None):
     """Chiude le previsioni di partite già giocate. Ritorna quante ne ha chiuse."""
-    from db.database import DB_PATH, settle_prediction_log, _get_conn
-    from scraper.penalties import LEAGUE_CODES, PenaltyAnalyzer, CACHE_DIR
-    from scraper.sofascore_details import _team_similarity
+    from db.database import settle_prediction_log, _get_conn
 
     conn = _get_conn()
     rows = conn.execute("""SELECT match_key, home_team, away_team, league, match_date
@@ -63,79 +131,17 @@ def settle_pending(pa=None):
         logger.info(f"Backtest: {len(rows)} previsioni aperte, nessuna partita ancora finita")
         return 0
 
-    pa = pa or PenaltyAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY"))
-    finished = {}   # code → elenco partite finite
-    caches = {}     # code → cache dettagli
-
-    def finished_list(code):
-        if code not in finished:
-            data = pa._get(f"/competitions/{code}/matches", params={"status": "FINISHED"}) or {}
-            finished[code] = data.get("matches", [])
-        return finished[code]
-
-    prev_finished = {}  # code → partite finite della stagione precedente
-
-    def season_start(code):
-        """Inizio della stagione in corso (dalla prima partita della lista)."""
-        lst = finished_list(code)
-        sd = ((lst[0].get("season") or {}).get("startDate")) if lst else None
-        return _parse_dt(sd + "T00:00:00Z") if sd else None
-
-    def prev_finished_list(code):
-        """Stagione precedente: una richiesta per campionato, solo se serve."""
-        if code not in prev_finished:
-            start = season_start(code)
-            prev_finished[code] = []
-            if start:
-                data = pa._get(f"/competitions/{code}/matches",
-                               params={"status": "FINISHED", "season": start.year - 1}) or {}
-                prev_finished[code] = data.get("matches", [])
-        return prev_finished[code]
-
-    def cache_for(code):
-        if code not in caches:
-            try:
-                with open(os.path.join(CACHE_DIR, f"{code}_matches.json")) as f:
-                    caches[code] = json.load(f)
-            except Exception:
-                caches[code] = {}
-        return caches[code]
-
+    finder = _Finder(pa)
     settled = 0
     for r in pending:
-        kickoff = _parse_dt(r["match_date"])
-        best = None
-        best_sim = 0.0
-        # Prima il campionato indicato nella previsione ("Serie A" → italy_serie_a):
-        # di solito basta una sola richiesta a football-data
-        hint = (r["league"] or "").lower().replace(" ", "_")
-        ordered = sorted(LEAGUE_CODES.items(), key=lambda kv: not (hint and hint in kv[0]))
-        for league_key, code in ordered:
-            if code == "WC":
-                continue
-            # Previsioni di prima dell'inizio stagione: lista della stagione precedente
-            # (prima restavano "in attesa" per sempre)
-            start = season_start(code)
-            candidates = (prev_finished_list(code) if (kickoff and start and kickoff < start)
-                          else finished_list(code))
-            for m in candidates:
-                mdt = _parse_dt(m.get("utcDate"))
-                if kickoff and mdt and abs((mdt - kickoff).total_seconds()) > 36 * 3600:
-                    continue
-                sim = (_team_similarity(r["home_team"], m["homeTeam"].get("name", "")) +
-                       _team_similarity(r["away_team"], m["awayTeam"].get("name", ""))) / 2
-                if sim > best_sim:
-                    best, best_sim = (code, m), sim
-            if best_sim >= 0.95:
-                break
-        if not best or best_sim < 0.75:
+        found = finder.find(r["home_team"], r["away_team"], r["league"], _parse_dt(r["match_date"]))
+        if not found:
             continue
-
-        code, m = best
+        code, m = found
         ft = (m.get("score") or {}).get("fullTime") or {}
         if ft.get("home") is None:
             continue
-        detail = cache_for(code).get(str(m["id"]))
+        detail = finder.cache_for(code).get(str(m["id"]))
         has_details = bool(detail and (detail.get("lineup_ids") or detail.get("goals") or detail.get("cards")))
         if has_details:
             scorers = sorted({g.get("scorer") for g in detail.get("goals", [])
@@ -154,6 +160,59 @@ def settle_pending(pa=None):
 
     logger.info(f"Backtest: chiuse {settled} previsioni su {len(pending)} di partite finite")
     return settled
+
+
+def settle_card_bets(pa=None):
+    """Chiude da sole le giocate cartellini registrate dalla schedina.
+    Vinta se tutti i giocatori sono stati ammoniti; persa se almeno uno è partito
+    titolare e non è stato ammonito. Chi non risulta titolare resta da controllare a mano:
+    Snai di solito rimborsa quella parte, e la quota cambia. Ritorna quante ne ha chiuse."""
+    from db.database import get_bets, settle_bet
+    from logic.match_report import find_player
+    bets = [b for b in get_bets(status="pending") if b.get("legs_json")]
+    if not bets:
+        return 0
+    now = datetime.now(timezone.utc)
+    finder = _Finder(pa)
+    closed = 0
+    for b in bets:
+        legs = json.loads(b["legs_json"])
+        outcome, notes = [], []
+        for leg in legs:
+            kickoff = _parse_dt(leg.get("match_date"))
+            if not kickoff or kickoff > now - timedelta(hours=2):
+                outcome.append(None)
+                continue
+            found = finder.find(leg["home_team"], leg["away_team"], leg.get("league"), kickoff)
+            detail = finder.cache_for(found[0]).get(str(found[1]["id"])) if found else None
+            if not detail or not detail.get("lineup_ids"):
+                outcome.append(None)
+                continue
+            booked = [{"name": c["player"]} for c in detail.get("cards", []) if c.get("player")]
+            starters = [{"name": (detail.get("players") or {}).get(str(i), {}).get("name", "")}
+                        for i in detail["lineup_ids"]]
+            if find_player(leg["player"], booked):
+                outcome.append(True)
+            elif find_player(leg["player"], starters):
+                outcome.append(False)
+            else:
+                outcome.append(None)
+                notes.append(f"{leg['player']} non risulta titolare")
+        if False in outcome:
+            settle_bet(b["id"], "lost", -b["stake"], "chiusa in automatico")
+        elif outcome and all(o is True for o in outcome):
+            settle_bet(b["id"], "won", round(b["stake"] * (b["odds"] - 1), 2), "chiusa in automatico")
+        else:
+            if notes:
+                from db.database import _get_conn
+                conn = _get_conn()
+                conn.execute("UPDATE my_bets SET note = ? WHERE id = ?", ("; ".join(notes) + ": da controllare", b["id"]))
+                conn.commit()
+                conn.close()
+            continue
+        closed += 1
+    logger.info(f"Giocate cartellini: chiuse {closed} su {len(bets)} aperte")
+    return closed
 
 
 # ─────────────────────────────────────────────

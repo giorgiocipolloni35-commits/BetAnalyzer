@@ -221,6 +221,12 @@ def init_db():
         conn.execute("ALTER TABLE prediction_log ADD COLUMN model_version INTEGER")
     except Exception:
         pass  # column already exists
+    # Giocate: probabilità del modello al momento della giocata e giocatori della schedina
+    for col in ("model_prob REAL", "legs_json TEXT", "note TEXT"):
+        try:
+            conn.execute(f"ALTER TABLE my_bets ADD COLUMN {col}")
+        except Exception:
+            pass  # column already exists
     conn.close()
     logger.info(f"Database inizializzato: {DB_PATH}")
 
@@ -723,15 +729,19 @@ def get_clv_stats() -> dict:
 
 # ── My Bets CRUD ──
 
-def save_bet(match_id, home_team, away_team, league, match_date, bet_type, player_name, odds, stake):
+def save_bet(match_id, home_team, away_team, league, match_date, bet_type, player_name, odds, stake,
+             model_prob=None, legs=None):
+    """model_prob: probabilità del modello (0-1) quando si gioca; legs: giocatori della
+    schedina cartellini [{player, team, home_team, away_team, match_date, league}]."""
     conn = _get_conn()
     try:
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         cursor = conn.execute(
             """INSERT INTO my_bets (match_id, home_team, away_team, league, match_date,
-               bet_type, player_name, odds, stake, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (match_id, home_team, away_team, league, match_date, bet_type, player_name, odds, stake, ts)
+               bet_type, player_name, odds, stake, created_at, model_prob, legs_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (match_id, home_team, away_team, league, match_date, bet_type, player_name, odds, stake, ts,
+             model_prob, json.dumps(legs, ensure_ascii=False) if legs else None)
         )
         conn.commit()
         return cursor.lastrowid
@@ -768,13 +778,13 @@ def delete_bet(bet_id):
         conn.close()
 
 
-def settle_bet(bet_id, result, profit):
+def settle_bet(bet_id, result, profit, note=None):
     conn = _get_conn()
     try:
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         conn.execute(
-            "UPDATE my_bets SET result = ?, profit = ?, settled_at = ? WHERE id = ?",
-            (result, profit, ts, bet_id)
+            "UPDATE my_bets SET result = ?, profit = ?, settled_at = ?, note = COALESCE(?, note) WHERE id = ?",
+            (result, profit, ts, note, bet_id)
         )
         conn.commit()
     finally:
@@ -791,13 +801,19 @@ def get_bets_stats():
         lost = conn.execute("SELECT COUNT(*) FROM my_bets WHERE result = 'lost'").fetchone()[0]
         total_stake = conn.execute("SELECT COALESCE(SUM(stake), 0) FROM my_bets WHERE result != 'pending'").fetchone()[0]
         total_profit = conn.execute("SELECT COALESCE(SUM(profit), 0) FROM my_bets").fetchone()[0]
+        # Quanto dovevano rendere secondo il modello le giocate chiuse (solo quelle con la probabilità)
+        exp_row = conn.execute("""SELECT COUNT(*), COALESCE(SUM(stake * (model_prob * odds - 1)), 0),
+                                         COALESCE(SUM(profit), 0), COALESCE(SUM(stake), 0)
+                                  FROM my_bets WHERE result IN ('won', 'lost') AND model_prob IS NOT NULL""").fetchone()
         return {
             "total": total, "settled": settled, "won": won, "lost": lost,
             "pending": total - settled,
             "win_rate": round(won / settled * 100, 1) if settled else 0,
             "total_stake": round(total_stake, 2),
             "total_profit": round(total_profit, 2),
-            "roi": round(total_profit / total_stake * 100, 1) if total_stake else 0
+            "roi": round(total_profit / total_stake * 100, 1) if total_stake else 0,
+            "model_bets": exp_row[0], "expected_profit": round(exp_row[1], 2),
+            "model_profit": round(exp_row[2], 2), "model_stake": round(exp_row[3], 2)
         }
     finally:
         conn.close()
