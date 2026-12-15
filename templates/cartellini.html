@@ -37,7 +37,25 @@
     <div id="cards-results" style="display:none"></div>
 </section>
 
+<div id="slip" class="slip" style="display:none">
+    <div class="slip-head"><b>🧾 Schedina</b> <span id="slip-count"></span>
+        <button type="button" id="slip-toggle" class="slip-link">nascondi</button>
+        <button type="button" id="slip-clear" class="slip-link">svuota</button></div>
+    <div id="slip-body">
+        <div id="slip-rows"></div>
+        <div class="slip-total">
+            <div>Probabilità che escano tutti: <b id="slip-prob"></b> · quota giusta <b id="slip-fair"></b></div>
+            <label>Quota Snai della schedina <input id="slip-snai" type="text" inputmode="decimal" placeholder="es. 85"></label>
+            <div id="slip-verdict" class="slip-verdict"></div>
+            <div class="slip-note">Probabilità da titolare. Nella stessa partita i gialli di squadre opposte escono insieme
+                circa l'11% più spesso del semplice prodotto, quelli della stessa squadra circa il 6% meno
+                (prova su 4.685 partite 2024-26): la quota giusta ne tiene conto. Le quote Snai le scrivi tu; restano solo su questo dispositivo.</div>
+        </div>
+    </div>
+</div>
+
 <script>
+window._slipData = {};
 function _shortPos(pos) {
     var map = {
         'Goalkeeper': 'POR',
@@ -277,6 +295,10 @@ function _formatDate(isoStr) {
                         var roleAttr = p.position ? ' data-role="' + _shortPos(p.position) + '"' : '';
                         html += '<div class="cards-pick-row' + (p.absent ? ' pick-absent' : '') + '"' + dataAttr + roleAttr + '>';
                         html += '<span class="cards-pick-rank">' + (i + 1) + '</span>';
+                        var slipKey = (m.home_team + '|' + m.away_team + '|' + p.player).replace(/"/g, '');
+                        window._slipData[slipKey] = {player: p.player, team: p.team, home: !!p.is_home,
+                            match: m.home_team + ' - ' + m.away_team, prob: p.probability, odds: p.card_odds || null};
+                        html += '<button type="button" class="slip-add" data-slip="' + slipKey + '" title="Aggiungi alla schedina">+</button>';
                         html += '<span class="cards-pick-player">' + p.player + posLabel + diffBadge + absentBadge + lineupBadge + '</span>';
                         html += '<span class="cards-pick-team">' + loc + ' ' + p.team + underdogIcon + '</span>';
                         html += '<span class="cards-pick-stats">' + statsHtml + '</span>';
@@ -300,6 +322,7 @@ function _formatDate(isoStr) {
                     results.appendChild(more);
                 }
                 results.style.display = 'block';
+                if (window._renderSlip) window._renderSlip();
 
                 // Role filter: attach click handlers
                 results.querySelectorAll('.cards-role-filter').forEach(function(filterBar) {
@@ -346,6 +369,109 @@ function _formatDate(isoStr) {
                 status.textContent = '⚠ Errore di connessione.';
             });
     }
+
+    // ── Schedina: giocatori scelti, quota giusta, confronto con la quota Snai ──
+    var SAME_TEAM = 0.94, OTHER_TEAM = 1.11;  // coppie nella stessa partita, prova 2024-26
+    var slip = JSON.parse(localStorage.getItem('slip_cards') || '[]');
+    function num(v) { var x = parseFloat(String(v || '').replace(',', '.')); return x > 1 ? x : null; }
+    function fmt(x, d) { return x.toFixed(d).replace('.', ','); }
+    function saveSlip() { localStorage.setItem('slip_cards', JSON.stringify(slip)); }
+    function renderSlip() {
+        var box = document.getElementById('slip');
+        document.querySelectorAll('.slip-add').forEach(function(b) {
+            var on = slip.some(function(x) { return x.key === b.dataset.slip; });
+            b.classList.toggle('on', on); b.textContent = on ? '✓' : '+';
+        });
+        if (!slip.length) { box.style.display = 'none'; return; }
+        box.style.display = 'block';
+        document.getElementById('slip-count').textContent = slip.length + (slip.length === 1 ? ' giocatore' : ' giocatori');
+        var rows = '', p = 1, product = 1, allOdds = true;
+        slip.forEach(function(x, i) {
+            p *= x.prob / 100;
+            var q = num(x.snai);
+            if (q) product *= q; else allOdds = false;
+            var fair = 100 / x.prob, cls = q ? (q * x.prob / 100 > 1 ? 'good' : 'bad') : '';
+            rows += '<div class="slip-row"><span><b>' + x.player + '</b> <small>' + x.match + '</small></span>'
+                  + '<span>' + x.prob + '% · giusta ' + fmt(fair, 2) + '</span>'
+                  + '<input class="slip-q ' + cls + '" data-i="' + i + '" type="text" inputmode="decimal" placeholder="Snai" value="' + (x.snai || '') + '">'
+                  + '<button type="button" class="slip-link" data-del="' + i + '">✕</button></div>';
+        });
+        // correzione per le coppie nella stessa partita
+        var corr = 1;
+        for (var i = 0; i < slip.length; i++) for (var j = i + 1; j < slip.length; j++)
+            if (slip[i].match === slip[j].match) corr *= (slip[i].home === slip[j].home ? SAME_TEAM : OTHER_TEAM);
+        p = Math.min(p * corr, 1);
+        document.getElementById('slip-rows').innerHTML = rows;
+        document.getElementById('slip-prob').textContent = (p * 100 < 1 ? fmt(p * 100, 2) : fmt(p * 100, 1)) + '%';
+        document.getElementById('slip-fair').textContent = fmt(1 / p, 2);
+        var snai = document.getElementById('slip-snai');
+        if (allOdds && slip.length > 1 && !snai.dataset.manual) snai.value = fmt(product, 2);
+        var q = num(snai.value), v = document.getElementById('slip-verdict');
+        if (!q) { v.textContent = ''; v.className = 'slip-verdict'; }
+        else {
+            var ev = (q * p - 1) * 100;
+            v.className = 'slip-verdict ' + (ev > 0 ? 'good' : 'bad');
+            v.textContent = ev > 0 ? '✅ Conviene: rendimento atteso +' + fmt(ev, 0) + '% (1 € ne rende in media ' + fmt(q * p, 2) + ')'
+                                   : '❌ Non conviene: rendimento atteso ' + fmt(ev, 0) + '% (servirebbe almeno ' + fmt(1 / p, 2) + ')';
+        }
+        corrNote(corr);
+    }
+    function corrNote(corr) {
+        var el = document.getElementById('slip-prob');
+        el.title = corr === 1 ? '' : 'Correzione stessa partita: x' + fmt(corr, 2);
+    }
+    document.addEventListener('click', function(e) {
+        var b = e.target.closest('.slip-add');
+        if (b) {
+            e.stopPropagation();
+            var k = b.dataset.slip, i = slip.findIndex(function(x) { return x.key === k; });
+            if (i >= 0) slip.splice(i, 1);
+            else { var d = window._slipData[k]; if (d) slip.push(Object.assign({key: k}, d)); }
+            document.getElementById('slip-snai').dataset.manual = '';
+            saveSlip(); renderSlip(); return;
+        }
+        var del = e.target.closest('[data-del]');
+        if (del) { slip.splice(+del.dataset.del, 1); saveSlip(); renderSlip(); }
+    }, true);
+    document.addEventListener('change', function(e) {
+        if (e.target.classList.contains('slip-q')) {
+            slip[+e.target.dataset.i].snai = e.target.value; document.getElementById('slip-snai').dataset.manual = '';
+            saveSlip(); renderSlip();
+        } else if (e.target.id === 'slip-snai') {
+            e.target.dataset.manual = e.target.value ? '1' : ''; renderSlip();
+        }
+    });
+    document.getElementById('slip-clear').addEventListener('click', function() { slip = []; saveSlip(); document.getElementById('slip-snai').value = ''; renderSlip(); });
+    document.getElementById('slip-toggle').addEventListener('click', function() {
+        var body = document.getElementById('slip-body'), hide = body.style.display !== 'none';
+        body.style.display = hide ? 'none' : ''; this.textContent = hide ? 'mostra' : 'nascondi';
+    });
+    window._renderSlip = renderSlip;
+    if (window.innerWidth <= 768) {  // sul telefono parte chiusa: si apre con "mostra"
+        document.getElementById('slip-body').style.display = 'none';
+        document.getElementById('slip-toggle').textContent = 'mostra';
+    }
+    renderSlip();
 })();
 </script>
+<style>
+.slip { position: fixed; right: 16px; bottom: 16px; width: 420px; max-width: calc(100vw - 32px); max-height: 60vh; overflow:auto;
+        background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 12px 14px; z-index: 900;
+        box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: .85rem; color: #e2e8f0; }
+.slip-head { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+.slip-head .slip-link:first-of-type { margin-left:auto; }
+.slip-link { background:none; border:none; color:#94a3b8; cursor:pointer; font-size:.8rem; }
+.slip-row { display:grid; grid-template-columns: 1fr auto 64px 20px; gap:6px; align-items:center; padding:4px 0; border-bottom:1px solid #1e293b; }
+.slip-row small { color:#94a3b8; display:block; }
+.slip-row input, .slip-total input { width:64px; background:#1e293b; border:1px solid #334155; color:#e2e8f0; border-radius:6px; padding:3px 6px; }
+.slip-total { margin-top:8px; display:flex; flex-direction:column; gap:6px; }
+.slip-total input { width:90px; margin-left:6px; }
+.slip-verdict.good, .slip-q.good { color:#4ade80; border-color:#16a34a; font-weight:600; }
+.slip-verdict.bad, .slip-q.bad { color:#f87171; border-color:#dc2626; font-weight:600; }
+.slip-note { color:#64748b; font-size:.72rem; line-height:1.4; }
+.slip-add { width:22px; height:22px; border-radius:50%; border:1px solid #475569; background:#1e293b; color:#e2e8f0;
+            cursor:pointer; margin-right:6px; font-weight:700; line-height:18px; padding:0; flex-shrink:0; }
+.slip-add.on { background:#16a34a; border-color:#16a34a; }
+@media (max-width: 768px) { .slip { left: 8px; right: 8px; bottom: 8px; width:auto; } }
+</style>
 {% endblock %}
