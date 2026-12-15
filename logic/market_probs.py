@@ -152,6 +152,7 @@ _SAME_TEAM = {
     "stade rennais 1901": "rennes", "stade rennais": "rennes",
     "sporting clube portugal": "sporting", "sporting cp": "sporting", "sporting lisbon": "sporting",
     "twente '65": "twente", "twente enschede": "twente",
+    "paranaense": "athletico", "athletico paranaense": "athletico",
     "sporting clube braga": "braga", "sporting braga": "braga",
 }
 
