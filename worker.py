@@ -491,6 +491,7 @@ class BetAnalyzerWorker:
                     pl = p.get("player", {})
                     players.append({
                         "name": pl.get("name", ""),
+                        "id": pl.get("id"),
                         "number": pl.get("shirtNumber"),
                         "position": pos_map.get(pl.get("position", ""), pl.get("position", "")),
                     })
@@ -844,6 +845,19 @@ class BetAnalyzerWorker:
             return mr.side_picks(mine, starters[side], absent(side))
 
         card_picks = {s: picks(cards, s) for s in ("home", "away")}
+        opp_fouled = {}
+        if is_official and code:
+            # Con le formazioni ufficiali: avversari che subiscono tanti falli, ali contro terzini
+            def matchup():
+                from logic.card_matchup import adjust, fouled_rates
+                from scraper.sofascore_details import SS_TOURNAMENTS
+                tournament = SS_TOURNAMENTS.get(code)
+                rates = fouled_rates(tournament) if tournament else {}
+                return adjust(card_picks, starters, official.get("formation") or {}, mr.find_player, rates) if rates else {}
+            adjusted = part("avversari in campo", matchup, {})
+            if adjusted:
+                card_picks = {s: adjusted[s] for s in ("home", "away")}
+                opp_fouled = {s: adjusted.get(f"{s}_opp_fouled") for s in ("home", "away")}
         goal_picks = {s: picks(scorers, s) for s in ("home", "away")}
 
         def lineup(side):
@@ -880,7 +894,7 @@ class BetAnalyzerWorker:
             "formations": official.get("formation") or {},
             "referee": {"name": cards.get("referee"), "matches": cards.get("referee_matches"),
                         "cards_pm": cards.get("referee_cards_pm"), "league_avg": cards.get("league_avg_cards_pm")},
-            "cards": card_picks, "scorers": goal_picks,
+            "cards": card_picks, "scorers": goal_picks, "opp_fouled": opp_fouled,
             "pairs": part("coppie", pairs, []) if known else [],
             "markets": part("mercati", lambda: mr.market_rows(score_model.get("aggregates") or {}, m_dict.get("odds")), []),
             "scores": [s["score"] for s in (score_model.get("top_scores") or [])[:3]],
