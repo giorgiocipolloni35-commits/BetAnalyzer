@@ -1125,17 +1125,12 @@ def list_team_stats(filters: dict = None, sort: str = "avg_rating") -> list[dict
             JOIN player_stats_cache psc ON pi.player_id = psc.player_id AND pi.team_id = psc.team_id
                 AND psc.season_id = cur.sid
             WHERE {where_sql}
-            AND psc.rating = (
-                SELECT MAX(psc2.rating)
-                FROM player_info pi2
-                JOIN player_stats_cache psc2 ON pi2.player_id = psc2.player_id AND pi2.team_id = psc2.team_id
-                WHERE pi2.team_id = pi.team_id AND psc2.rating > 0 AND psc2.season_id = cur.sid
-            )
         """, params).fetchall()
 
+        # Il migliore di ogni squadra, scelto qui: la sottoquery per riga impiegava 30 secondi
         for r in best_rows:
             tid = r["team_id"]
-            if tid in team_map:
+            if tid in team_map and r["rating"] > team_map[tid]["best_player_rating"]:
                 team_map[tid]["best_player"] = r["name"]
                 team_map[tid]["best_player_rating"] = r["rating"]
 
