@@ -141,6 +141,14 @@ def latest_teams(cache: dict, current_ids: set = None) -> tuple[dict, set]:
     return {pid: t for pid, (_, t) in best.items()}, seen_cur
 
 
+# Campionato nel database dei giocatori. Champions: nessun filtro (squadre di più campionati)
+TEAM_STATS_LEAGUE = {
+    "italy_serie_a": "serie_a", "england_premier_league": "premier_league",
+    "spain_la_liga": "la_liga", "germany_bundesliga": "bundesliga", "france_ligue_1": "ligue_1",
+    "netherlands_eredivisie": "eredivisie", "portugal_primeira_liga": "primeira_liga",
+    "england_championship": "championship", "brazil_serie_a": "brasileirao",
+}
+
 class PenaltyAnalyzer:
     def __init__(self, api_key: str):
         self.api_key = api_key
@@ -569,7 +577,7 @@ class PenaltyAnalyzer:
                     if opp_id in team_stats: team_stats[opp_id]["penalties_against"] += 1
 
         # Load Sportmonks team-level aggregated stats
-        sportmonks_team_stats = self._load_sportmonks_team_stats()
+        sportmonks_team_stats = self._load_sportmonks_team_stats(league_key)
 
         # Get scheduled matches + today's in-play/finished (for referee data)
         scheduled = self._get(f"/competitions/{league_code}/matches", params={"status": "SCHEDULED,TIMED"})
@@ -791,15 +799,7 @@ class PenaltyAnalyzer:
                     f_dif_goals = min(8, round(opp_avg_ga * 4))
                     # Component 2: opponent fouls committed per game (max 7) — from Sportmonks (M3)
                     f_dif_fouls = 4  # default neutral
-                    opp_low = opp_name.lower()
-                    opp_sm_team = sportmonks_team_stats.get(opp_low)
-                    if not opp_sm_team:
-                        for sm_name, sm_data in sportmonks_team_stats.items():
-                            t1 = opp_low.replace("fc ", "").replace("cf ", "").replace("club ", "").strip()
-                            t2 = sm_name.replace("fc ", "").replace("cf ", "").replace("club ", "").strip()
-                            if t1 in t2 or t2 in t1:
-                                opp_sm_team = sm_data
-                                break
+                    opp_sm_team = self._team_row(sportmonks_team_stats, opp_name)
                     if opp_sm_team and opp_sm_team.get("total_apps", 0) > 0:
                         opp_fouls_pg = opp_sm_team["fouls_committed"] / opp_sm_team["total_apps"] * 11
                         # Average ~12 fouls/game, scale: 15+ = 7, 12 = 4, <9 = 1
@@ -867,15 +867,7 @@ class PenaltyAnalyzer:
 
             # ── F7. Area pressure: fouls drawn + dribbling (max 10) — M1 + M2 ──
             f_area = 0
-            team_low = stats["team"].lower()
-            sm_team = sportmonks_team_stats.get(team_low)
-            if not sm_team:
-                for sm_name, sm_data in sportmonks_team_stats.items():
-                    t1 = team_low.replace("fc ", "").replace("cf ", "").replace("club ", "").strip()
-                    t2 = sm_name.replace("fc ", "").replace("cf ", "").replace("club ", "").strip()
-                    if t1 in t2 or t2 in t1:
-                        sm_team = sm_data
-                        break
+            sm_team = self._team_row(sportmonks_team_stats, stats["team"])
             team_adv = {}
             if sm_team and sm_team.get("total_apps", 0) > 0:
                 total_apps = sm_team["total_apps"] or 1
@@ -1141,16 +1133,20 @@ class PenaltyAnalyzer:
         return suspensions
 
     @staticmethod
-    def _load_sportmonks_team_stats() -> dict:
-        """Load aggregated team stats from Sportmonks DB.
-        Returns dict keyed by team_name.lower() with summed player stats.
-        Includes fouls_committed (M3) for opponent vulnerability scoring."""
+    def _load_sportmonks_team_stats(league_key=None) -> dict:
+        """Somme per squadra dei numeri dei giocatori (falli fatti e subiti, dribbling…),
+        solo stagione in corso e solo il campionato della partita. Prima sommava tutte le
+        righe salvate: stagioni passate, giocatori andati via, doppioni Sportmonks, e coi
+        nomi di football-data trovava solo le righe vecchie di Sportmonks.
+        Chiave: nome della squadra in minuscolo."""
         import sqlite3
+        from db.database import CURRENT_SEASON
+        db_league = TEAM_STATS_LEAGUE.get(league_key)
         result = {}
         try:
             conn = sqlite3.connect('data/betanalyzer.db', timeout=30)
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT pi.team_name,
                        COUNT(*) as num_players,
                        SUM(JSON_EXTRACT(psc.stats_json, '$.appearances')) as total_apps,
@@ -1161,11 +1157,14 @@ class PenaltyAnalyzer:
                        SUM(JSON_EXTRACT(psc.stats_json, '$.big_chances_created')) as big_chances,
                        SUM(JSON_EXTRACT(psc.stats_json, '$.key_passes')) as key_passes,
                        SUM(JSON_EXTRACT(psc.stats_json, '$.tackles')) as tackles
-                FROM player_stats_cache psc
-                JOIN player_info pi ON psc.player_id = pi.player_id
+                FROM player_info pi
+                JOIN {CURRENT_SEASON}
+                JOIN player_stats_cache psc ON psc.player_id = pi.player_id AND psc.team_id = pi.team_id
+                    AND psc.season_id = cur.sid
                 WHERE JSON_EXTRACT(psc.stats_json, '$.appearances') > 0
+                  AND (? IS NULL OR pi.league_id = ?)
                 GROUP BY pi.team_name
-            """)
+            """, (db_league, db_league))
             for row in cursor.fetchall():
                 team_name, n_players, total_apps, fd, fc, drib, shots, bc, kp, tackles = row
                 if team_name:
@@ -1184,6 +1183,17 @@ class PenaltyAnalyzer:
         except Exception as e:
             logger.warning("Sportmonks team stats load error: %s", e)
         return result
+
+    @staticmethod
+    def _team_row(team_stats: dict, name: str):
+        """Numeri della squadra col nome più simile (nomi football-data contro Sofascore)."""
+        from logic.market_probs import _similarity
+        if not team_stats or not name:
+            return None
+        if name.lower() in team_stats:
+            return team_stats[name.lower()]
+        best = max(team_stats, key=lambda k: _similarity(name, k))
+        return team_stats[best] if _similarity(name, best) >= 0.8 else None
 
     @staticmethod
     def _build_h2h_penalty_map(cache: dict) -> dict:
