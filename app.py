@@ -1300,9 +1300,10 @@ def api_team_stats_bulk():
     """Restituisce stats aggregate Sportmonks per tutte le squadre nel DB."""
     import sqlite3
     try:
+        from db.database import CURRENT_SEASON
         conn = sqlite3.connect('data/betanalyzer.db', timeout=30)
         cursor = conn.cursor()
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT pi.team_name,
                    COUNT(*) as num_players,
                    SUM(JSON_EXTRACT(psc.stats_json, '$.appearances')) as total_apps,
@@ -1319,10 +1320,11 @@ def api_team_stats_bulk():
                    SUM(JSON_EXTRACT(psc.stats_json, '$.key_passes')) as key_passes,
                    AVG(CASE WHEN JSON_EXTRACT(psc.stats_json, '$.appearances') >= 5
                        THEN JSON_EXTRACT(psc.stats_json, '$.accurate_passes_pct') END) as pass_pct
-            FROM player_stats_cache psc
-            JOIN player_info pi ON psc.player_id = pi.player_id
+            FROM player_info pi
+            JOIN {CURRENT_SEASON}
+            JOIN player_stats_cache psc ON psc.player_id = pi.player_id AND psc.team_id = pi.team_id
+                AND psc.season_id = cur.sid
             WHERE JSON_EXTRACT(psc.stats_json, '$.appearances') > 0
-              AND psc.season_id = (SELECT MAX(s2.season_id) FROM player_stats_cache s2 WHERE s2.player_id = psc.player_id)
             GROUP BY pi.team_name
         """)
         result = {}

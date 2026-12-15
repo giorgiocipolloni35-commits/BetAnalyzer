@@ -859,6 +859,15 @@ def get_team_formations(team_id: int, season_id: int = None) -> list[dict]:
         conn.close()
 
 
+# Stagione in corso di ogni campionato = la più recente salvata per quel campionato.
+# Chi ha lasciato il campionato (trasferito all'estero, retrocesso) ha solo righe vecchie e
+# prima compariva con i numeri della stagione scorsa: Muriqi, passato al Fenerbahçe,
+# risultava al Mallorca con 37 presenze e 23 gol. Si usa con "pi" = player_info.
+CURRENT_SEASON = """(SELECT i.league_id, MAX(s.season_id) AS sid
+       FROM player_stats_cache s JOIN player_info i ON i.player_id = s.player_id
+       GROUP BY i.league_id) cur ON cur.league_id = pi.league_id"""
+
+
 def list_players_with_stats(filters: dict, page: int = 1, per_page: int = 40):
     conn = _get_conn()
     try:
@@ -955,7 +964,7 @@ def list_players_with_stats(filters: dict, page: int = 1, per_page: int = 40):
             "clean_sheets": "COALESCE(CAST(json_extract(psc.stats_json, '$.clean_sheets') AS INTEGER), 0)",
             "goals_conceded": "COALESCE(CAST(json_extract(psc.stats_json, '$.goals_conceded') AS INTEGER), 0)",
             "clearances": "COALESCE(CAST(json_extract(psc.stats_json, '$.clearances') AS INTEGER), 0)",
-            "rating": "COALESCE((SELECT MAX(psc2.rating) FROM player_stats_cache psc2 JOIN player_info pi2 ON psc2.player_id = pi2.player_id WHERE pi2.name = pi.name AND pi2.league_id = pi.league_id), psc.rating, 0)"
+            "rating": "COALESCE(psc.rating, 0)"
         }
         order_by_sql = valid_sorts.get(sort_field, valid_sorts["goals"])
         
@@ -963,19 +972,13 @@ def list_players_with_stats(filters: dict, page: int = 1, per_page: int = 40):
         # the same player (same name + league), prefer Sofascore (player_id >= 90M)
         # which has richer stats (xG, xA, cards, minutes, etc.)
         query = f"""
-            SELECT pi.*, psc.stats_json,
-                COALESCE(
-                    (SELECT MAX(psc2.rating) FROM player_stats_cache psc2
-                     JOIN player_info pi2 ON psc2.player_id = pi2.player_id
-                     WHERE pi2.name = pi.name AND pi2.league_id = pi.league_id),
-                    psc.rating
-                ) as rating
+            -- voto della stagione in corso: prima il massimo su tutte le righe col
+            -- nome, comprese quelle vecchie di Sportmonks (95 a Kane e Mbappé)
+            SELECT pi.*, psc.stats_json, psc.rating
             FROM player_info pi
+            LEFT JOIN {CURRENT_SEASON}
             LEFT JOIN player_stats_cache psc ON pi.player_id = psc.player_id AND pi.team_id = psc.team_id
-            AND psc.season_id = (
-                SELECT MAX(season_id) FROM player_stats_cache
-                WHERE player_id = psc.player_id AND team_id = psc.team_id
-            )
+                AND psc.season_id = cur.sid
             WHERE {where_sql}
             AND NOT EXISTS (
                 SELECT 1 FROM player_info pi2
@@ -995,7 +998,9 @@ def list_players_with_stats(filters: dict, page: int = 1, per_page: int = 40):
         count_query = f"""
             SELECT COUNT(*)
             FROM player_info pi
+            LEFT JOIN {CURRENT_SEASON}
             LEFT JOIN player_stats_cache psc ON pi.player_id = psc.player_id AND pi.team_id = psc.team_id
+                AND psc.season_id = cur.sid
             WHERE {where_sql}
             AND NOT EXISTS (
                 SELECT 1 FROM player_info pi2
@@ -1061,7 +1066,9 @@ def list_team_stats(filters: dict = None, sort: str = "avg_rating") -> list[dict
                 SUM(COALESCE(JSON_EXTRACT(psc.stats_json, '$.big_chances_created'), 0)) as total_big_chances,
                 SUM(COALESCE(JSON_EXTRACT(psc.stats_json, '$.fouls_committed'), 0)) as total_fouls
             FROM player_info pi
+            JOIN {CURRENT_SEASON}
             JOIN player_stats_cache psc ON pi.player_id = psc.player_id AND pi.team_id = psc.team_id
+                AND psc.season_id = cur.sid
             WHERE {where_sql}
             GROUP BY pi.team_id
         """, params).fetchall()
@@ -1085,7 +1092,9 @@ def list_team_stats(filters: dict = None, sort: str = "avg_rating") -> list[dict
                 ROUND(AVG(psc.rating), 1) as role_avg,
                 COUNT(*) as role_count
             FROM player_info pi
+            JOIN {CURRENT_SEASON}
             JOIN player_stats_cache psc ON pi.player_id = psc.player_id AND pi.team_id = psc.team_id
+                AND psc.season_id = cur.sid
             WHERE {where_sql}
             GROUP BY pi.team_id, pi.position_id
         """, params).fetchall()
@@ -1112,13 +1121,15 @@ def list_team_stats(filters: dict = None, sort: str = "avg_rating") -> list[dict
         best_rows = conn.execute(f"""
             SELECT pi.team_id, pi.name, psc.rating
             FROM player_info pi
+            JOIN {CURRENT_SEASON}
             JOIN player_stats_cache psc ON pi.player_id = psc.player_id AND pi.team_id = psc.team_id
+                AND psc.season_id = cur.sid
             WHERE {where_sql}
             AND psc.rating = (
                 SELECT MAX(psc2.rating)
                 FROM player_info pi2
                 JOIN player_stats_cache psc2 ON pi2.player_id = psc2.player_id AND pi2.team_id = psc2.team_id
-                WHERE pi2.team_id = pi.team_id AND psc2.rating > 0
+                WHERE pi2.team_id = pi.team_id AND psc2.rating > 0 AND psc2.season_id = cur.sid
             )
         """, params).fetchall()
 
