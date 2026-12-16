@@ -26,6 +26,10 @@ logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
+# Password del sito (SITE_PASSWORD): protegge tutte le pagine e le API
+from logic.auth import init_auth
+init_auth(app)
+
 from db.database import init_db
 init_db()
 
