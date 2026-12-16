@@ -117,6 +117,9 @@ class CardAnalyzer:
         finished_data = self.pa._get(f"/competitions/{code}/matches",
                                       params={"status": "FINISHED"})
         current_ids = self.pa.current_season_ids(code, finished_data)
+        # "Ultime giornate" e stanchezza seguono le date, non il numero di giornata
+        from scraper.penalties import in_calendar_order
+        cache = in_calendar_order(cache, code)
 
         # Build player stats
         player_stats = self._build_player_stats(cache, current_ids)
@@ -174,8 +177,9 @@ class CardAnalyzer:
         # Current matchday for diffida
         current_matchday = 0
         if finished_data:
-            mdays = [m.get("matchday", 0) for m in finished_data.get("matches", []) if m.get("matchday")]
-            current_matchday = max(mdays) if mdays else 0
+            # Parte intera: un anticipo o un recupero appena giocato vale 16,4
+            current_matchday = int(max((d.get("matchday") or 0 for k, d in cache.items()
+                                        if current_ids is None or str(k) in current_ids), default=0))
 
         # Total matchdays in the season (for last-matchday detection, #8)
         total_matchdays = num_teams * 2 - 2 if num_teams > 1 else 38  # e.g. 38 for 20 teams

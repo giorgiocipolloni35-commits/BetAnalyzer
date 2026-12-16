@@ -110,6 +110,7 @@ def analyze_martingala(league_key: str) -> dict:
         if home_id:
             teams[home_id].append({
                 "matchday": matchday,
+                "label": d.get("matchday_label") or matchday,
                 "is_home": True,
                 "opponent_id": away_id,
                 "result": "D" if winner == "DRAW" else ("W" if winner == "HOME_TEAM" else "L"),
@@ -121,6 +122,7 @@ def analyze_martingala(league_key: str) -> dict:
         if away_id:
             teams[away_id].append({
                 "matchday": matchday,
+                "label": d.get("matchday_label") or matchday,
                 "is_home": False,
                 "opponent_id": home_id,
                 "result": "D" if winner == "DRAW" else ("W" if winner == "AWAY_TEAM" else "L"),
@@ -182,22 +184,24 @@ def analyze_martingala(league_key: str) -> dict:
         droughts = []
         current_drought = 0
         draw_matchdays = []
+        draw_games = []  # quale partita della squadra (1ª, 2ª, ...) è finita in pareggio
 
-        for m in matches:
+        for game, m in enumerate(matches, 1):
             if m["result"] == "D":
                 if current_drought > 0:
                     droughts.append(current_drought)
                 current_drought = 0
-                draw_matchdays.append(m["matchday"])
+                draw_matchdays.append(m["label"])
+                draw_games.append(game)
             else:
                 current_drought += 1
 
         max_drought = max(droughts + [current_drought]) if droughts or current_drought > 0 else 0
 
-        # Average matchdays between draws
+        # Partite in media fra un pareggio e l'altro
         if draws_total >= 2:
-            intervals = [draw_matchdays[i] - draw_matchdays[i - 1]
-                         for i in range(1, len(draw_matchdays))]
+            intervals = [draw_games[i] - draw_games[i - 1]
+                         for i in range(1, len(draw_games))]
             avg_between = round(sum(intervals) / len(intervals), 1) if intervals else round(total / max(draws_total, 1), 1)
         elif draws_total == 1:
             avg_between = float(total)
@@ -240,7 +244,7 @@ def analyze_martingala(league_key: str) -> dict:
         for m in recent:
             opp_pos = team_positions.get(m["opponent_id"], 99)
             form.append({
-                "matchday": m["matchday"],
+                "matchday": m["label"],
                 "result": m["result"],
                 "is_home": m["is_home"],
                 "score": m["score_str"],
@@ -302,7 +306,7 @@ def analyze_martingala(league_key: str) -> dict:
                                        key=lambda x: x[1], reverse=True)),
             "draw_matchdays": draw_matchdays,
             "last_draw_md": draw_matchdays[-1] if draw_matchdays else 0,
-            "last_matchday": matches[-1]["matchday"] if matches else 0,
+            "last_matchday": matches[-1]["label"] if matches else 0,
             "draw_pct_vs": draw_pct_vs,  # {TOP: 15.0, MID: 35.0, LOW: 42.0}
         }
         result.append(entry)

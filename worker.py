@@ -869,10 +869,11 @@ class BetAnalyzerWorker:
 
         def pairs():
             from logic.card_pairs import build_pairs
+            from scraper.penalties import in_calendar_order
             current = self.pa.current_season_ids(code)
             if not current:
                 return []
-            return mr.match_pairs(build_pairs(self.pa._load_cache(code), current), {
+            return mr.match_pairs(build_pairs(in_calendar_order(self.pa._load_cache(code), code), current), {
                 ids[s]: {"name": n, "starters": starters[s], "bench": bench[s]}
                 for s, n in (("home", home), ("away", away))})
 

@@ -446,7 +446,7 @@ class RosterManager:
                 roster_map[p_name] = {
                     "id": p["id"], "name": p_name, "position": role, 
                     "played": 0, "goals": 0, "assists": 0, "yellow": 0, "red": 0, "impact": 0, "impact_drop": 0,
-                    "goals_1h": 0, "goals_2h": 0, "yellow_cards": 0, "red_cards": 0, "appearances": 0, "starts": 0, "subs": 0, "last_matchday": 0, 
+                    "goals_1h": 0, "goals_2h": 0, "yellow_cards": 0, "red_cards": 0, "appearances": 0, "starts": 0, "subs": 0, "last_matchday": 0, "last_matchday_label": 0, 
                     "status": None, "status_detail": None,
                     "arrival_team_matches": 0, "arrival_team_wins": 0
                 }
@@ -569,7 +569,7 @@ class RosterManager:
 
                     if target_key not in roster_map:
                         # Tracciamo quante partite/vittorie la squadra aveva già fatto PRIMA che lui arrivasse
-                        roster_map[target_key] = {"id": pid, "name": p_name, "role": p_info.get("position", "Unknown"), "goals": 0, "goals_1h": 0, "goals_2h": 0, "assists": 0, "yellow_cards": 0, "red_cards": 0, "appearances": 0, "starts": 0, "subs": 0, "last_matchday": 0, "status": None, "status_detail": None, "arrival_team_matches": team_total_matches, "arrival_team_wins": team_total_wins}
+                        roster_map[target_key] = {"id": pid, "name": p_name, "role": p_info.get("position", "Unknown"), "goals": 0, "goals_1h": 0, "goals_2h": 0, "assists": 0, "yellow_cards": 0, "red_cards": 0, "appearances": 0, "starts": 0, "subs": 0, "last_matchday": 0, "last_matchday_label": 0, "status": None, "status_detail": None, "arrival_team_matches": team_total_matches, "arrival_team_wins": team_total_wins}
                     
                     # Track appearances (Starts vs Subs)
                     lineup_ids = detail.get("lineup_ids", [])
@@ -592,6 +592,7 @@ class RosterManager:
                     
                     if matchday > roster_map[target_key]["last_matchday"]:
                         roster_map[target_key]["last_matchday"] = matchday
+                        roster_map[target_key]["last_matchday_label"] = detail.get("matchday_label") or matchday
                     
                     # Track impact stats (ONLY if they actually played)
                     if actually_played:
@@ -681,7 +682,7 @@ class RosterManager:
             if p["appearances"] > leaders["top_appearances"]["val"]: leaders["top_appearances"] = {"name": p["name"], "val": p["appearances"]}
             
         for pid, pdata in roster_map.items():
-            if latest_matchday - pdata["last_matchday"] > 5: pdata["status"], pdata["status_detail"] = "Gone", f"Ultima: G{pdata['last_matchday']}"
+            if latest_matchday - pdata["last_matchday"] > 5: pdata["status"], pdata["status_detail"] = "Gone", f"Ultima: G{pdata['last_matchday_label']}"
             
         from scraper.injuries import get_injured_by_team
         inj_data = get_injured_by_team(league_key)
@@ -722,7 +723,8 @@ class RosterManager:
         
         matches_by_md = {}
         for mid, detail in cache.items():
-            md = detail.get("matchday")
+            # Anticipi e recuperi contano nella giornata in cui si sono giocati davvero
+            md = int(detail.get("matchday") or 0)
             if md:
                 if md not in matches_by_md: matches_by_md[md] = []
                 matches_by_md[md].append(detail)

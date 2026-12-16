@@ -70,8 +70,8 @@
                     <tr>
                         <th>#</th>
                         <th>Squadra</th>
-                        <th title="Giornate reali senza rigore">Astinenza</th>
-                        <th title="Ultimo rigore (segnato o sbagliato)">Ultimo Rig.</th>
+                        <th title="Partite giocate dalla squadra dopo l'ultimo rigore (0 = rigore nell'ultima)">Astinenza</th>
+                        <th title="Data e giornata dell'ultimo rigore (segnato o sbagliato)">Ultimo Rig.</th>
                         <th title="Rigori totali (segnati) / Partite giocate">Rig.</th>
                         <th>Prossima</th>
                         <th>Arbitro</th>
@@ -151,8 +151,8 @@
                     const w = t.max_weights || {};
                     const hasRef = t.has_referee;
 
-                    const droughtHint = abs >= 10 ? 'Giornate senza rigori (solo informativo: non aumenta la probabilità)'
-                                      : abs >= 5  ? 'Giornate senza rigori (solo informativo)'
+                    const droughtHint = abs >= 10 ? 'Partite senza rigori (solo informativo: non aumenta la probabilità)'
+                                      : abs >= 5  ? 'Partite senza rigori (solo informativo)'
                                       : 'Rigore recente (solo informativo)';
                     const attackHint = f.attacco >= 10 ? 'Attacco forte — molte azioni in area'
                                      : f.attacco >= 6  ? 'Attacco nella media'

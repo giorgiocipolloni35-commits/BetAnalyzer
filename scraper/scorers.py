@@ -67,6 +67,9 @@ class ScorerAnalyzer:
 
         # Partite della stagione in corso: la cache tiene anche la stagione scorsa
         current_ids = self.pa.current_season_ids(code)
+        # L'astinenza dal gol segue le date, non il numero di giornata
+        from scraper.penalties import in_calendar_order
+        cache = in_calendar_order(cache, code)
 
         def _is_cur(mid):
             return current_ids is None or str(mid) in current_ids
@@ -623,7 +626,7 @@ class ScorerAnalyzer:
                 data["matches_total"] = est_matches
                 data["matches_eff"] = est_matches
                 data["goals_per_match"] = data["goals"] / est_matches if est_matches > 0 else 0
-            data["drought"] = current_md - data["last_goal_md"] if data["last_goal_md"] else current_md
+            data["drought"] = round(current_md - data["last_goal_md"]) if data["last_goal_md"] else round(current_md)
             del data["matches_with_goals"]
 
             # Attach advanced Sportmonks stats

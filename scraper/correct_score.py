@@ -70,6 +70,9 @@ class CorrectScoreAnalyzer:
         # Build league-wide and per-team stats
         # La cache tiene due stagioni: medie sulla stagione in corso, la scorsa a metà peso
         current_ids = self.pa.current_season_ids(code)
+        # "Ultime 6" per data, non per numero di giornata
+        from scraper.penalties import in_calendar_order
+        cache = in_calendar_order(cache, code)
         league_stats, team_stats = self._compute_stats(cache, current_ids)
         if league_stats["matches"] < 20:
             return {"matches": [], "error": "Dati insufficienti per il modello."}

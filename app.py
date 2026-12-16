@@ -3028,7 +3028,7 @@ def _card_pairs(league_key):
     if hit and _time.time() - hit[0] < 600:
         return hit[1]
     from logic.card_pairs import build_pairs
-    from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES
+    from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES, in_calendar_order
     pa = PenaltyAnalyzer(FOOTBALL_DATA_KEY)
     code = LEAGUE_CODES[league_key]
     cache = pa._load_cache(code)
@@ -3036,7 +3036,7 @@ def _card_pairs(league_key):
     if not current_ids:
         # Senza sapere quali partite sono di quest'anno si mostrerebbero le coppie dell'anno scorso
         raise ValueError("Dati della stagione non disponibili al momento, riprova tra qualche minuto")
-    pairs = build_pairs(cache, current_ids)
+    pairs = build_pairs(in_calendar_order(cache, code), current_ids)
 
     scheduled = pa._get(f"/competitions/{code}/matches", params={"status": "SCHEDULED,TIMED"}) or {}
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

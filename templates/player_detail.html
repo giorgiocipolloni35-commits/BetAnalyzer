@@ -557,7 +557,7 @@
             {% if player.last_matchday %}
             <div class="info-row">
                 <span class="info-label">Ultima Presenza</span>
-                <span class="info-val">Giornata {{ player.last_matchday }}</span>
+                <span class="info-val">Giornata {{ player.last_matchday_label or player.last_matchday }}</span>
             </div>
             {% endif %}
             {% if player.sofascore_stats %}

@@ -49,8 +49,9 @@ def _tag_current(cache: dict, league_code: str) -> dict:
     usano tutto lo storico; le "ultime partite" mostrate solo quest'anno."""
     if not cache:
         return cache
-    from scraper.penalties import season_ids
+    from scraper.penalties import in_calendar_order, season_ids
     ids = season_ids(league_code)
+    cache = in_calendar_order(cache, league_code)  # ultime partite per data
     return {k: dict(v, _cur=(ids is None or str(k) in ids)) for k, v in cache.items()}
 
 

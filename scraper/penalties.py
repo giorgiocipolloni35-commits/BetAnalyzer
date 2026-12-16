@@ -1,3 +1,4 @@
+import bisect
 import math
 
 import os
@@ -89,8 +90,66 @@ def season_ids(league_code):
     return PenaltyAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY", "")).current_season_ids(league_code)
 
 
+def _calendar_positions(matches):
+    """id partita → posizione nel calendario vero, dall'elenco completo del campionato.
+
+    Il numero di giornata non dice quando si è giocato: Barcellona-Atlético della 23ª
+    è stata anticipata fra la 14ª e la 15ª, e i recuperi arrivano settimane dopo.
+    Una partita giocata insieme alla sua giornata tiene il suo numero; un anticipo o un
+    recupero prende un numero con la virgola fra le due giornate in cui si è giocato (14,4)."""
+    by_round = {}
+    for m in matches:
+        try:
+            when = datetime.fromisoformat((m.get("utcDate") or "").replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        if m.get("matchday") and m.get("id"):
+            by_round.setdefault(m["matchday"], []).append((when, str(m["id"])))
+    if not by_round:
+        return {}
+    # Data di ogni giornata = la mediana: pochi anticipi o recuperi non la spostano
+    middle = sorted((sorted(x)[len(x) // 2][0], md) for md, x in by_round.items())
+    dates = [when for when, _ in middle]
+    place = {md: i for i, (_, md) in enumerate(middle)}
+    out = {}
+    for md, games in by_round.items():
+        i = place[md]
+        for when, mid in games:
+            after_prev = i == 0 or when > dates[i - 1]
+            before_next = i == len(dates) - 1 or when < dates[i + 1]
+            if after_prev and before_next:
+                out[mid] = i + 1
+                continue
+            k = bisect.bisect_right(dates, when)   # giornate già passate in quella data
+            if k == 0:
+                out[mid] = 0.5
+            elif k == len(dates):
+                out[mid] = k + 0.5
+            else:
+                share = (when - dates[k - 1]) / ((dates[k] - dates[k - 1]) or 1)
+                out[mid] = round(k + min(0.95, max(0.05, share)), 2)
+    return out
+
+
+def in_calendar_order(cache, league_code):
+    """Copia della cache in cui "matchday" segue le date vere, per chi ordina o conta le
+    "ultime giornate". Il numero ufficiale resta in "matchday_label", la data in "date".
+    Da non salvare: nel file deve restare il numero ufficiale. Le partite che non sono
+    nel calendario di quest'anno (stagione scorsa) restano come sono."""
+    pa = PenaltyAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY", ""))
+    matches = (pa._fd_cached(f"/competitions/{league_code}/matches")[1] or {}).get("matches", [])
+    position = _calendar_positions(matches)
+    if not position:
+        logger.warning(f"{league_code}: calendario non disponibile, partite ordinate per numero di giornata")
+        return cache
+    dates = {str(m["id"]): (m.get("utcDate") or "")[:10] for m in matches if m.get("id")}
+    return {k: dict(d, matchday=position[str(k)], matchday_label=d.get("matchday"), date=dates.get(str(k)))
+            if str(k) in position else d
+            for k, d in cache.items()}
+
+
 def current_season_only(cache, league_code, current_ids=None):
-    """Solo le partite della stagione in corso. Se la stagione non si riesce a
+    """Solo le partite della stagione in corso, in ordine di calendario. Se la stagione non si riesce a
     ricavare o non ha ancora partite in cache, avvisa e restituisce tutta la cache."""
     ids = current_ids if current_ids is not None else season_ids(league_code)
     if ids is None:
@@ -99,7 +158,19 @@ def current_season_only(cache, league_code, current_ids=None):
     if not sub:
         logger.warning(f"{league_code}: nessuna partita di quest'anno in cache, uso tutta la cache")
         return cache
-    return sub
+    return in_calendar_order(sub, league_code)
+
+
+def _penalty_label(detail):
+    """"12/12 (G16)": con la data, perché anticipi e recuperi hanno un numero di giornata
+    che da solo trae in inganno. None se la squadra non ha ancora avuto rigori."""
+    if not detail:
+        return None
+    md = detail.get("matchday_label") or detail.get("matchday")
+    day = detail.get("date") or ""
+    if not day:
+        return f"G{md}" if md else None
+    return f"{day[8:10]}/{day[5:7]}" + (f" (G{md})" if md else "")
 
 
 def penalties_awarded(detail: dict) -> list:
@@ -543,6 +614,7 @@ class PenaltyAnalyzer:
         # astinenza, trend e rigoristi contano solo quest'anno; arbitri e
         # precedenti (H2H) usano tutto lo storico, che per loro è il dato giusto.
         current_ids = self.current_season_ids(league_code, data if not skip_fetch else None)
+        cache = in_calendar_order(cache, league_code)
         season_cache = {k: v for k, v in cache.items() if current_ids is None or str(k) in current_ids}
         prev_cache = {k: v for k, v in cache.items() if k not in season_cache}
         if not season_cache:
@@ -765,13 +837,16 @@ class PenaltyAnalyzer:
             if stats["played"] < 5: continue
 
             # ── F1. Astinenza (max 15) — B5 fix: plateau con rendimenti decrescenti ──
-            last_p_md = 0
+            # Partite giocate DALLA SQUADRA dopo l'ultimo rigore: 0 = rigore nell'ultima
+            last_pen = None
+            abstinence = 0
             for mid, detail in sorted(season_cache.items(), key=lambda x: (x[1].get("matchday") or 0), reverse=True):
+                if tid not in (detail.get("home_id"), detail.get("away_id")):
+                    continue
                 if any(g.get("team_id") == tid for g in penalties_awarded(detail)):
-                    last_p_md = detail.get("matchday", 0)
+                    last_pen = detail
                     break
-
-            abstinence = latest_md - last_p_md
+                abstinence += 1
             # Diminishing returns: first 5 matchdays = 2pt each, then 1pt each, cap 15
             if abstinence <= 5:
                 f_ast = abstinence * 2
@@ -1028,7 +1103,7 @@ class PenaltyAnalyzer:
                 "team_id": tid,
                 "team": stats["team"],
                 "abstinence": abstinence,
-                "last_penalty": f"G{last_p_md}" if last_p_md > 0 else None,
+                "last_penalty": _penalty_label(last_pen),
                 "penalties_total": stats["penalties_for"],
                 "penalties_against": stats["penalties_against"],
                 "matches_played": stats["played"],
@@ -1094,8 +1169,9 @@ class PenaltyAnalyzer:
         season = {k: d for k, d in cache.items() if current_ids is None or str(k) in current_ids}
         if not season:
             return {}
+        season = in_calendar_order(season, league_code)
 
-        # Ultima partita di ogni squadra (giornata più alta della stagione in corso)
+        # Ultima partita di ogni squadra (la più recente per data, non per numero di giornata)
         last_match = {}
         for mid, d in season.items():
             md = d.get("matchday") or 0
