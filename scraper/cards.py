@@ -388,7 +388,10 @@ class CardAnalyzer:
                     underdog_mult = 1.0 + min(0.15, pos_diff * 0.01)
 
                 # Combine: base × first 5 multipliers
-                adjusted_prob = hist_ypm * fouls_mult * tackles_mult * role_mult * opp_mult * ref_multiplier * underdog_mult
+                # La squadra sfavorita in classifica resta solo come informazione: rigiocando la
+                # stagione non aiutava a prevedere (come forma recente, fine stagione, minuto del
+                # giallo e precedenti con avversario e arbitro, tolti più sotto)
+                adjusted_prob = hist_ypm * fouls_mult * tackles_mult * role_mult * opp_mult * ref_multiplier
 
                 # MULTIPLIER 6: Match tension (rivalry, relegation, title race, DERBY)
                 tension_mult = 1.0
@@ -413,26 +416,8 @@ class CardAnalyzer:
                 if not is_home_team:
                     adjusted_prob *= 1.12
 
-                # ── NEW MULTIPLIER 9: H2H history (#3) ──
                 pid_id = p.get("player_id")
-                h2h_info = h2h_stats.get(pid_id)
-                if h2h_info and h2h_info["h2h_matches"] >= 2:
-                    h2h_rate = h2h_info["h2h_yellows"] / h2h_info["h2h_matches"]
-                    overall_rate = p.get("yellows_per_match", 0)
-                    if overall_rate > 0 and h2h_rate > overall_rate:
-                        # Player gets carded more vs this opponent → boost
-                        h2h_mult = 1.0 + min(0.20, (h2h_rate / overall_rate - 1.0) * 0.25)
-                        adjusted_prob *= h2h_mult
-
-                # ── NEW MULTIPLIER 10: Recent card trend (#6) ──
-                recent_ratio = p.get("recent_form_ratio", 1.0)
-                if recent_ratio > 1.0:
-                    # Hot streak: getting more yellows recently
-                    recent_mult = 1.0 + min(0.20, (recent_ratio - 1.0) * 0.15)
-                    adjusted_prob *= recent_mult
-                elif recent_ratio < 0.5 and p.get("yellows", 0) > 0:
-                    # Cold streak: fewer yellows recently → slight decrease
-                    adjusted_prob *= 0.92
+                h2h_info = h2h_stats.get(pid_id)  # solo per mostrarli: non cambiano la probabilità
 
                 # ── NEW MULTIPLIER 11: Red card aggression (#7) ──
                 if p.get("has_red"):
@@ -441,55 +426,9 @@ class CardAnalyzer:
                     red_mult = 1.0 + min(0.15, reds * 0.08)
                     adjusted_prob *= red_mult
 
-                # ── NEW MULTIPLIER 12: Match importance / last matchdays (#8) ──
-                if matchday and total_matchdays > 0:
-                    remaining = total_matchdays - matchday
-                    if remaining <= 2:
-                        # Last 2 matchdays: higher tension, nothing to lose
-                        adjusted_prob *= 1.10
-                    elif remaining <= 5 and (home_pos <= 4 or away_pos <= 4
-                                              or home_pos >= num_teams - 3 or away_pos >= num_teams - 3):
-                        # Last 5 matchdays + teams fighting for title or survival
-                        adjusted_prob *= 1.06
-
-                # ── NEW MULTIPLIER 13: Card minute timing (#4) ──
-                avg_min = p.get("avg_card_minute")
-                if avg_min is not None and p.get("yellows", 0) >= 3:
-                    # Players who get carded early (< 45') are more reckless
-                    if avg_min < 40:
-                        adjusted_prob *= 1.08
-                    elif avg_min > 75:
-                        # Late-card players: if they play full 90 it's fine,
-                        # but if subbed at 60' they lose card window → slight decrease
-                        avg_mins_played = p.get("avg_minutes")
-                        if avg_mins_played and avg_mins_played < 75:
-                            adjusted_prob *= 0.90
-
                 # ── NEW MULTIPLIER 14: Team fatigue (#9) ──
                 team_fat = home_fatigue if is_home_team else away_fatigue
                 adjusted_prob *= team_fat["fatigue_mult"]
-
-                # ── NEW MULTIPLIER 15: Player×Referee cross (#1) ──
-                # If this player has a history with the assigned referee, adjust
-                if ref_name and pid_id:
-                    pr_key = (ref_name, pid_id)
-                    pr_data = player_referee_cross.get(pr_key)
-                    if pr_data and pr_data["matches"] >= 2:
-                        pr_rate = pr_data["rate"]
-                        overall_rate = p.get("yellows_per_match", 0)
-                        if overall_rate > 0:
-                            # Compare: this ref cards this player more or less than average?
-                            ratio = pr_rate / overall_rate
-                            if ratio > 1.0:
-                                # This ref cards this player MORE → boost up to +25%
-                                pr_mult = 1.0 + min(0.25, (ratio - 1.0) * 0.30)
-                                adjusted_prob *= pr_mult
-                            elif ratio < 0.6 and pr_data["matches"] >= 3:
-                                # This ref lets this player off → dampen (only with 3+ meetings)
-                                adjusted_prob *= 0.90
-                        elif pr_data["yellows"] > 0:
-                            # Player has 0 overall rate but got carded by THIS ref
-                            adjusted_prob *= 1.15
 
                 # FLOOR: players with high fouls/game get a minimum probability
                 # even if their historical yellow rate is low (B1 enhancement)
