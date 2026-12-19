@@ -525,12 +525,35 @@ class CardAnalyzer:
                 "league_avg_cards_pm": round(league_avg_cards_pm, 1),
                 "underdog_team": underdog_team,
                 "card_totals": card_totals,
+                "_S": sum(-math.log(1 - min(x["adjusted_prob"], 0.99)) for x in picks),
                 "top_picks": picks[:top],
             })
 
         match_results.sort(key=lambda x: x.get("utcDate") or "")
-
+        self._align_with_totals(match_results)
         return {"matches": match_results}
+
+    # Peso dei gialli totali sui singoli giocatori: prova 2025-26 (42.000 presenze),
+    # 0,25 migliora in tutti e 8 i campionati (+0,1%), 1 peggiora (-0,56%)
+    TOTALS_ALPHA = 0.25
+
+    @classmethod
+    def _align_with_totals(cls, match_results):
+        """Partita "calda" secondo i gialli totali: tutti i giocatori salgono un po', e viceversa.
+        La quota dei gialli dei giocatori sull'atteso si misura sullo stesso campionato."""
+        ok = [m for m in match_results if m.get("card_totals") and m.get("_S")]
+        S_all = sum(m["_S"] for m in ok); T_all = sum(m["card_totals"]["expected"] for m in ok)
+        for m in match_results:
+            S = m.pop("_S", 0)
+            if not ok or not S or not m.get("card_totals") or T_all <= 0:
+                continue
+            M = (m["card_totals"]["expected"] * (S_all / T_all) / S) ** cls.TOTALS_ALPHA
+            for p in m["top_picks"]:
+                p["adjusted_prob"] = round(1 - (1 - p["adjusted_prob"]) ** M, 4)
+                p["probability"] = round(p["adjusted_prob"] * 100)
+                if p.get("probability_bench") is not None:
+                    p["probability_bench"] = round(100 * (1 - (1 - p["probability_bench"] / 100) ** M))
+            m["top_picks"].sort(key=lambda x: x["adjusted_prob"], reverse=True)
 
     def _win_probs(self, league_key) -> dict:
         """{(casa, ospiti): (probabilità vittoria casa, probabilità vittoria ospiti)}"""
