@@ -510,6 +510,60 @@ def _rome(value):
     return dt.astimezone(ZoneInfo("Europe/Rome")).strftime("%d/%m %H:%M") if dt else (value or "")
 
 
+def _auc(points):
+    """Probabilità che un ammonito abbia un numero più alto di un non ammonito (0,5 = a caso).
+    Non dipende dal margine del bookmaker: conta solo l'ordine."""
+    pos = [x for x, h in points if h]
+    neg = [x for x, h in points if not h]
+    if not pos or not neg:
+        return None
+    wins = sum((p > n) + 0.5 * (p == n) for p in pos for n in neg)
+    return wins / (len(pos) * len(neg))
+
+
+def _logloss(points):
+    import math
+    return sum(-math.log(min(max(p if h else 1 - p, 1e-6), 1)) for p, h in points) / len(points)
+
+
+def _cards_vs_odds(rows):
+    """rows: [(partita, nostra prob 0-1, quota media, 0/1)] solo titolari con la quota.
+    Confronta le nostre probabilità con quelle che si ricavano dalle quote."""
+    if not rows:
+        return None
+    hits = sum(h for *_, h in rows)
+    ours = [(p, h) for _, p, _, h in rows]
+    book_raw = [(1 / o, h) for _, _, o, h in rows]
+    # Le quote hanno il margine dentro: un solo fattore le riporta alla media vera
+    k = hits / sum(p for p, _ in book_raw) if hits else 1.0
+    book = [(min(p * k, 0.95), h) for p, h in book_raw]
+    blend = [((a + b) / 2, h) for (a, h), (b, _) in zip(ours, book)]
+    base = hits / len(rows)
+    ll_base = _logloss([(base, h) for _, h in ours])
+
+    def score(points):
+        return {"auc": round(_auc(points) * 100, 1) if _auc(points) is not None else None,
+                "gain": round((1 - _logloss(points) / ll_base) * 100, 1) if ll_base else None,
+                "expected": round(sum(p for p, _ in points), 1)}
+
+    # Primi 3 per partita, tra i giocatori che hanno la quota
+    by_match = {}
+    for m, p, o, h in rows:
+        by_match.setdefault(m, []).append((p, o, h))
+    top_ours = top_book = n_top = 0
+    for picks in by_match.values():
+        if len(picks) < 3:
+            continue
+        n_top += 3
+        top_ours += sum(h for _, _, h in sorted(picks, key=lambda x: -x[0])[:3])
+        top_book += sum(h for _, _, h in sorted(picks, key=lambda x: x[1])[:3])
+    return {"players": len(rows), "matches": len(by_match), "hits": hits,
+            "margin": round((1 / k - 1) * 100) if hits else None,
+            "ours": score(ours), "book": score(book), "blend": score(blend),
+            "book_raw_expected": round(sum(p for p, _ in book_raw), 1),
+            "top": {"count": n_top, "ours": top_ours, "book": top_book}}
+
+
 def build_checks(days=30):
     """Per ogni partita con l'email: i primi 3 cartellini e marcatori proposti, il pareggio,
     e com'è andata. In cima i totali del periodo. days=None: tutto lo storico."""
@@ -526,6 +580,7 @@ def build_checks(days=30):
     pts = {"cards": [], "scorers": [], "draws": [], "penalties": []}
     triples = {"cards": [0, 0, 0.0], "scorers": [0, 0, 0.0]}  # partite, uscite, attese
     card_bets = []
+    vs_odds = []  # titolari con la quota: noi contro i bookmaker
     for r in rows:
         settled = r["settled_at"] is not None and r["actual_home_goals"] is not None
         h, a = r["actual_home_goals"], r["actual_away_goals"]
@@ -574,6 +629,10 @@ def build_checks(days=30):
                 t[2] += prob
             if key == "cards":
                 card_bets += [p for p in rows_ if p["odds"]]
+                for p in json.loads(r["card_picks_json"] or "[]"):
+                    if p.get("starter") and p.get("card_odds") and p.get("probability") is not None:
+                        vs_odds.append((r["match_key"], float(p["probability"]) / 100, float(p["card_odds"]),
+                                        int(_was_booked(p.get("player"), cards_actual))))
         if m["draw_prob"] is not None:
             pts["draws"].append((m["draw_prob"], int(m["draw"])))
         pts["penalties"] += [(p["prob"], int(p["hit"])) for p in m["penalties"] if p["hit"] is not None]
@@ -586,5 +645,6 @@ def build_checks(days=30):
         profit = sum(p["odds"] - 1 if p["hit"] else -1 for p in card_bets)
         summary["cards"]["bets"] = {"count": len(card_bets), "profit": round(profit, 2),
                                     "roi": round(profit / len(card_bets) * 100, 1)}
+    summary["cards_vs_odds"] = _cards_vs_odds(vs_odds)
     return {"matches": matches, "summary": summary, "days": days,
             "settled": sum(m["settled"] for m in matches), "open": sum(not m["settled"] for m in matches)}

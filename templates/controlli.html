@@ -64,6 +64,24 @@
     </div>
   </div>
 
+  {% set v = s.cards_vs_odds %}
+  {% if v %}
+  <div class="ck-panel" style="margin-bottom:1.5rem">
+    <h3>🟨 Noi contro le quote dei bookmaker</h3>
+    <div class="ck-line">{{ v.players }} titolari con la quota in {{ v.matches }} partite, {{ v.hits }} ammoniti. {% if v.margin and v.margin > 0 %}Margine dei bookmaker su queste quote: circa {{ v.margin }}%.{% endif %}</div>
+    <table class="ck-table" style="margin-top:0.5rem;max-width:640px">
+      <thead><tr><th></th><th>Nostre probabilità</th><th>Quote</th><th>Metà e metà</th></tr></thead>
+      <tbody>
+        <tr><td>Ordine giusto <span class="muted">(50 = a caso)</span></td><td>{{ v.ours.auc }}</td><td>{{ v.book.auc }}</td><td>{{ v.blend.auc }}</td></tr>
+        <tr><td>Meglio della media fissa</td><td>{{ "%+.1f"|format(v.ours.gain) }}%</td><td>{{ "%+.1f"|format(v.book.gain) }}%</td><td>{{ "%+.1f"|format(v.blend.gain) }}%</td></tr>
+        <tr><td>Ammoniti attesi <span class="muted">(veri {{ v.hits }})</span></td><td>{{ v.ours.expected }}</td><td>{{ v.book_raw_expected }} <span class="muted">col margine</span></td><td>–</td></tr>
+        {% if v.top.count %}<tr><td>Primi 3 per partita</td><td>{{ v.top.ours }} su {{ v.top.count }}</td><td>{{ v.top.book }} su {{ v.top.count }}</td><td>–</td></tr>{% endif %}
+      </tbody>
+    </table>
+    <div class="ck-line muted">"Ordine giusto": quante volte un ammonito aveva un numero più alto di un non ammonito. "Meglio della media fissa": quanto si sbaglia meno che dando a tutti la stessa probabilità (sopra zero è meglio). Le quote sono riportate alla media vera togliendo il margine. Con meno di 300 giocatori le differenze di un paio di punti sono rumore.</div>
+  </div>
+  {% endif %}
+
   <p class="ck-note">"Attesi" è la somma delle probabilità: se proponiamo tre giocatori al 25%, in media ne esce 0,75 a partita.
     Con poche partite le differenze sono normali: per giudicare servono almeno un centinaio di proposte.
     Nei totali dei cartellini entrano solo le email con le formazioni ufficiali.
