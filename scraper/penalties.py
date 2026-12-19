@@ -684,7 +684,12 @@ class PenaltyAnalyzer:
 
         next_matches = {}
         if scheduled:
-            for m in scheduled.get("matches", []):
+            # L'elenco può arrivare dalla copia salvata (fino a un giorno): una partita
+            # già giocata risultava ancora come prossima (Lazio "vs Frosinone" il giorno dopo)
+            now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())  # qui datetime è importato localmente
+            for m in sorted(scheduled.get("matches", []), key=lambda m: m.get("utcDate") or ""):
+                if (m.get("utcDate") or "") <= now_iso:
+                    continue
                 h_id, a_id = m["homeTeam"]["id"], m["awayTeam"]["id"]
                 h_name, a_name = m["homeTeam"]["name"], m["awayTeam"]["name"]
                 # Estrai arbitro dal match schedulato
