@@ -1033,6 +1033,21 @@ class BetAnalyzerWorker:
         else:
             logger.warning(f"⚠️ Alert non inviato a tutti per {home}-{away}")
 
+    SETTLE_EVERY = 20 * 60  # secondi
+
+    def _settle_recent(self):
+        """Ogni 20 minuti: risultato, ammoniti, marcatori e rigori delle partite delle email."""
+        if time.time() - getattr(self, "_last_settle", 0) < self.SETTLE_EVERY:
+            return
+        self._last_settle = time.time()
+        try:
+            from logic.backtest import settle_pending
+            n = settle_pending(self.pa, fetch_details=True)
+            if n:
+                logger.info(f"📊 Controlli: {n} partite chiuse")
+        except Exception as e:
+            logger.warning(f"Controlli: chiusura non riuscita: {e}")
+
     def run(self):
         logger.info("🚀 Worker Avviato — Monitoraggio formazioni ufficiali")
         logger.info(f"   Finestra: {self.LINEUP_WINDOW_START}→{self.LINEUP_WINDOW_END} min prima del kickoff")
@@ -1045,6 +1060,9 @@ class BetAnalyzerWorker:
                     logger.info("⏸️  Worker DISABILITATO — skip ciclo")
                     time.sleep(self.CHECK_INTERVAL)
                     continue
+
+                # Controlli: chiude le partite finite da almeno 2 ore senza aspettare la notte
+                self._settle_recent()
 
                 # 2. Rileggi email destinatario (può cambiare dalla UI)
                 alert_email = self._get_alert_email()

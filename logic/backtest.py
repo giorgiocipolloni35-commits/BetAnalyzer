@@ -113,8 +113,10 @@ class _Finder:
         return best if best and best_sim >= 0.75 else None
 
 
-def settle_pending(pa=None):
-    """Chiude le previsioni di partite già giocate. Ritorna quante ne ha chiuse."""
+def settle_pending(pa=None, fetch_details=False):
+    """Chiude le previsioni di partite già giocate. Ritorna quante ne ha chiuse.
+    fetch_details: scarica prima i dettagli (ammoniti, marcatori, rigori) delle partite
+    appena finite che non li hanno ancora; il worker lo usa per non aspettare la notte."""
     from db.database import settle_prediction_log, _get_conn
 
     conn = _get_conn()
@@ -127,17 +129,30 @@ def settle_pending(pa=None):
 
     now = datetime.now(timezone.utc)
     pending = [r for r in rows if (_parse_dt(r["match_date"]) or now) < now - timedelta(hours=2)]
+    if fetch_details:
+        # Dal worker solo le partite recenti: quelle vecchie e non trovate restano al nightly,
+        # altrimenti ogni 20 minuti costerebbero richieste a football-data
+        pending = [r for r in pending if (_parse_dt(r["match_date"]) or now) > now - timedelta(days=DETAILS_GRACE_DAYS)]
     if not pending:
         logger.info(f"Backtest: {len(rows)} previsioni aperte, nessuna partita ancora finita")
         return 0
 
     finder = _Finder(pa)
     settled = 0
+    refreshed = set()
     for r in pending:
         found = finder.find(r["home_team"], r["away_team"], r["league"], _parse_dt(r["match_date"]))
         if not found:
             continue
         code, m = found
+        if fetch_details and code not in refreshed and not finder.cache_for(code).get(str(m["id"])):
+            # Una volta per campionato: scarica solo le partite che mancano nella cache
+            refreshed.add(code)
+            try:
+                finder.pa._fetch_match_details(code, finder.finished_list(code))
+            except Exception as e:
+                logger.warning(f"Backtest: dettagli {code} non scaricati: {e}")
+            finder.caches.pop(code, None)
         ft = (m.get("score") or {}).get("fullTime") or {}
         if ft.get("home") is None:
             continue
