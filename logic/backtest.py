@@ -564,6 +564,65 @@ def _cards_vs_odds(rows):
             "top": {"count": n_top, "ours": top_ours, "book": top_book}}
 
 
+def repair_card_odds():
+    """Le email fino al 19/12 mettevano nella media anche le quote a 1,01 (segnaposto di un
+    bookmaker). Ricalcola card_odds dalla cache delle quote di ogni bookmaker, solo per i
+    giocatori che avevano un 1,01. Si può rifare: il risultato non cambia. Ritorna i giocatori corretti."""
+    import glob
+    from scraper.card_odds import MIN_PRICE, CACHE_DIR, _norm, _same_person, _read
+    from db.database import _get_conn
+    caches = []
+    for path in glob.glob(str(CACHE_DIR / "card_odds_*.json")):
+        data, _ = _read(path)
+        if data:
+            caches.append([(_norm(n), v) for n, v in data.items() if isinstance(v, list)])
+    if not caches:
+        return 0
+
+    def prices(name, cache):
+        hits = [v for n, v in cache if _same_person(name, n)]
+        return hits[0] if len(hits) == 1 else None  # due nomi simili: meglio non toccare
+
+    fixed = 0
+    conn = _get_conn()
+    try:
+        rows = conn.execute("SELECT id, card_picks_json FROM prediction_log WHERE card_picks_json LIKE '%card_odds%'").fetchall()
+        for r in rows:
+            picks = json.loads(r["card_picks_json"] or "[]")
+            names = [_norm(p.get("player")) for p in picks if p.get("card_odds")]
+            if not names:
+                continue
+            # La partita giusta è il file con quasi tutti i giocatori dell'email
+            best = max(caches, key=lambda c: sum(prices(n, c) is not None for n in names))
+            if sum(prices(n, best) is not None for n in names) < max(2, 0.6 * len(names)):
+                continue
+            changed = False
+            for p in picks:
+                if not p.get("card_odds"):
+                    continue
+                v = prices(_norm(p.get("player")), best)
+                if not v or min(v) >= MIN_PRICE:
+                    continue
+                good = [q for q in v if q >= MIN_PRICE]
+                if good:
+                    new, books = round(sum(good) / len(good), 2), len(good)
+                    if new != p["card_odds"] or books != p.get("card_odds_books"):
+                        p["card_odds"], p["card_odds_books"] = new, books
+                        changed = True
+                        fixed += 1
+                else:  # solo il segnaposto: la quota non c'era
+                    p.pop("card_odds"); p.pop("card_odds_books", None)
+                    changed = True
+                    fixed += 1
+            if changed:
+                conn.execute("UPDATE prediction_log SET card_picks_json = ? WHERE id = ?",
+                             (json.dumps(picks, ensure_ascii=False), r["id"]))
+        conn.commit()
+    finally:
+        conn.close()
+    return fixed
+
+
 def build_checks(days=30):
     """Per ogni partita con l'email: i primi 3 cartellini e marcatori proposti, il pareggio,
     e com'è andata. In cima i totali del periodo. days=None: tutto lo storico."""

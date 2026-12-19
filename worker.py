@@ -1053,6 +1053,12 @@ class BetAnalyzerWorker:
         logger.info(f"   Finestra: {self.LINEUP_WINDOW_START}→{self.LINEUP_WINDOW_END} min prima del kickoff")
         logger.info(f"   Intervallo check: ogni {self.CHECK_INTERVAL}s")
 
+        try:
+            from logic.backtest import repair_card_odds
+            logger.info(f"Quote cartellini a 1,01 corrette nello storico: {repair_card_odds()}")
+        except Exception as e:
+            logger.warning(f"Correzione quote cartellini non riuscita: {e}")
+
         while True:
             try:
                 # 1. Controlla se il worker è abilitato
