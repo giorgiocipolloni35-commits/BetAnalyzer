@@ -238,7 +238,12 @@ def to_text(r):
     out = []
     if r.get("comment"):
         out += ["## 📖 Commento", r["comment"], ""]
-    out += [_referee_text(r["referee"]), "", "## 🟨 Cartellini (titolari)"]
+    out += [_referee_text(r["referee"]), ""]
+    tot = r.get("card_totals")
+    if tot and tot.get("over"):
+        out += [f"## 🟨 Gialli totali: attesi {_num(tot['expected'], 1)} | "
+                + " | ".join(f"Over {_num(float(k), 1)} {_num(v, 0)}%" for k, v in tot["over"].items()), ""]
+    out += ["## 🟨 Cartellini (titolari)"]
     for team, picks, _ in _sides(r, "cards"):
         out.append(f"**{team}**")
         for i, p in enumerate(picks[:6], 1):
@@ -376,6 +381,15 @@ def to_html(r, site_url=""):
     note += (" Quota media dei bookmaker inglesi, in verde se è più alta di quella giusta: Snai può essere diversa."
              if has_odds else " Le quote dei bookmaker non sono disponibili per questa partita.")
     body += _section("🟨 Cartellini", cards, note)
+
+    tot = r.get("card_totals")
+    if tot and tot.get("over"):
+        rows = [[f"<b>Over {_num(float(k), 1)}</b>", f"<b>{_num(v, 0)}%</b>", _num(100 / v) if v else "–"]
+                for k, v in tot["over"].items()]
+        body += _section(f"🟨 Gialli totali: attesi {_num(tot['expected'], 1)}", _table(["Linea", "Prob.", "Quota giusta"], rows),
+                         "Gialli di tutte e due le squadre (un rosso diretto non conta). Modello imparato su 25 anni di partite:"
+                         " squadre, arbitro, derby, partita equilibrata o a senso unico, fase della stagione."
+                         " Controlla come conta i cartellini la tua giocata.")
 
     body += _section("🔁 Coppie che si danno il cambio", _table(
         ["Coppia", "Prob.", "Quota giusta"],

@@ -64,6 +64,17 @@
     </div>
   </div>
 
+  {% set t = s.totals %}
+  <div class="ck-panel" style="margin-bottom:1.5rem">
+    <h3>🟨 Gialli totali della partita</h3>
+    {% if t %}
+    <div class="ck-line">{{ t.matches }} partite: gialli attesi {{ ("%.1f"|format(t.expected))|replace(".", ",") }}, veri {{ t.actual }}.</div>
+    {% for key, label in [("over35", "Over 3,5"), ("over45", "Over 4,5")] %}{% set o = t[key] %}{% if o %}
+    <div class="ck-line">{{ label }}: uscito {{ o.hits }} volte su {{ o.count }} ({{ o.hit_rate }}%), previsto {{ o.predicted_rate }}%</div>
+    {% endif %}{% endfor %}
+    {% else %}<div class="ck-line muted">Si registrano dalle prossime email in poi.</div>{% endif %}
+  </div>
+
   {% set v = s.cards_vs_odds %}
   {% if v %}
   <div class="ck-panel" style="margin-bottom:1.5rem">
@@ -97,6 +108,7 @@
       <td>
         {% for p in m.cards %}<span class="ck-pick {{ 'hit' if p.hit else ('miss' if p.hit is sameas false else '') }}">{{ '✅' if p.hit else ('❌' if p.hit is sameas false else '·') }} {{ p.player }} {{ p.prob }}%</span>{% endfor %}
         {% if m.cards and not m.cards_official %}<div class="ck-actual">senza formazioni ufficiali</div>{% endif %}
+        {% if m.totals %}<div class="ck-actual">Gialli totali: attesi {{ ("%.1f"|format(m.totals.expected or 0))|replace(".", ",") }}{% if m.totals.actual is not none %}, veri <strong>{{ m.totals.actual }}</strong>{% endif %}{% if m.totals.over['3.5'] is defined %} · Over 3,5 {{ m.totals.over['3.5']|round|int }}%{% endif %}</div>{% endif %}
         {% if m.cards_actual is not none %}<div class="ck-actual">Ammoniti: {{ m.cards_actual|join(", ") if m.cards_actual else "nessuno" }}</div>
         {% elif m.settled %}<div class="ck-actual">ammoniti non disponibili</div>{% endif %}
       </td>

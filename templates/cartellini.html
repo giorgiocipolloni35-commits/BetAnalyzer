@@ -177,6 +177,12 @@ function _formatDate(isoStr) {
                         html += ' <span class="cards-underdog-badge">🛡 ' + m.underdog_team + ' sfavorita</span>';
                     }
                     html += '</span></div>';
+                    if (m.card_totals && m.card_totals.over) {
+                        var o = m.card_totals.over, f = function(v) { return String(Math.round(v)) + '%'; };
+                        html += '<div style="font-size:0.8rem;color:#cbd5e1;margin:4px 0 8px;" title="Gialli di tutte e due le squadre: modello imparato su 25 anni di partite">🟨 Gialli totali attesi <b>'
+                             + String(m.card_totals.expected).replace('.', ',') + '</b> · Over 3,5 <b>' + f(o['3.5'])
+                             + '</b> · Over 4,5 <b>' + f(o['4.5']) + '</b> · Over 5,5 ' + f(o['5.5']) + '</div>';
+                    }
 
                     // Collect unique roles for this match
                     var matchRoles = {};

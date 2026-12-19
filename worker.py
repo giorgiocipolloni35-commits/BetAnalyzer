@@ -908,6 +908,7 @@ class BetAnalyzerWorker:
             "referee": {"name": cards.get("referee"), "matches": cards.get("referee_matches"),
                         "cards_pm": cards.get("referee_cards_pm"), "league_avg": cards.get("league_avg_cards_pm")},
             "cards": card_picks, "scorers": goal_picks, "opp_fouled": opp_fouled,
+            "card_totals": cards.get("card_totals"),
             "pairs": part("coppie", pairs, []) if known else [],
             "markets": part("mercati", lambda: mr.market_rows(score_model.get("aggregates") or {}, m_dict.get("odds")), []),
             "scores": [s["score"] for s in (score_model.get("top_scores") or [])[:3]],
@@ -1014,7 +1015,7 @@ class BetAnalyzerWorker:
             save_prediction_log(match_key=f"{home}_vs_{away}_{m_dict['match_date'][:10]}", home_team=home, away_team=away,
                                 league=m_dict["league"], match_date=m_dict["match_date"], cs_data=score_model or None,
                                 scorer_picks=everyone("scorers"), card_picks=everyone("cards"),
-                                penalty=report.get("penalty"))
+                                penalty=report.get("penalty"), card_totals=report.get("card_totals"))
         except Exception as e:
             logger.warning(f"Prediction log error: {e}")
 

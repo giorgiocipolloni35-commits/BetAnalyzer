@@ -222,7 +222,7 @@ def init_db():
     except Exception:
         pass  # column already exists
     # Rigori: probabilità prima della partita e rigori assegnati dopo
-    for col in ("penalty_json TEXT", "actual_penalties TEXT"):
+    for col in ("penalty_json TEXT", "actual_penalties TEXT", "card_totals_json TEXT", "actual_yellows INTEGER"):
         try:
             conn.execute(f"ALTER TABLE prediction_log ADD COLUMN {col}")
         except Exception:
@@ -242,7 +242,8 @@ def init_db():
 def save_prediction_log(match_key: str, home_team: str, away_team: str,
                          league: str, match_date: str,
                          model_1x2: dict = None, cs_data: dict = None,
-                         scorer_picks: list = None, card_picks: list = None, penalty: dict = None):
+                         scorer_picks: list = None, card_picks: list = None, penalty: dict = None,
+                         card_totals: dict = None):
     """Log model predictions pre-match for backtesting.
 
     Called from worker.py after computing all predictions for a match.
@@ -289,12 +290,13 @@ def save_prediction_log(match_key: str, home_team: str, away_team: str,
              model_home_win, model_draw, model_away_win, model_over25, model_gg,
              lambda_home, lambda_away, draw_boost, home_boost,
              motivation_home, motivation_away,
-             scorer_picks_json, card_picks_json, model_version, penalty_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             scorer_picks_json, card_picks_json, model_version, penalty_json, card_totals_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (match_key, home_team, away_team, league, match_date, now,
               hw, dd, aw, o25, gg_pct, lh, la, db, hb,
               mot_h, mot_a, sc_json, cd_json, (cs_data or {}).get("model"),
-              json.dumps(penalty, ensure_ascii=False) if penalty else None))
+              json.dumps(penalty, ensure_ascii=False) if penalty else None,
+              json.dumps(card_totals) if card_totals else None))
         conn.commit()
         logger.info(f"📊 Prediction logged: {match_key}")
     except Exception as e:
@@ -304,7 +306,8 @@ def save_prediction_log(match_key: str, home_team: str, away_team: str,
 
 
 def settle_prediction_log(match_key: str, home_goals: int, away_goals: int,
-                           scorers: list[str] = None, cards: list[str] = None, penalties: dict = None):
+                           scorers: list[str] = None, cards: list[str] = None, penalties: dict = None,
+                           yellows: int = None):
     """Fill in actual results for a logged prediction (post-match)."""
     conn = _get_conn()
     now = datetime.now(timezone.utc).isoformat()
@@ -312,14 +315,14 @@ def settle_prediction_log(match_key: str, home_goals: int, away_goals: int,
         conn.execute("""
             UPDATE prediction_log
             SET actual_home_goals = ?, actual_away_goals = ?,
-                actual_scorers = ?, actual_cards = ?, actual_penalties = ?, settled_at = ?
+                actual_scorers = ?, actual_cards = ?, actual_penalties = ?, actual_yellows = ?, settled_at = ?
             WHERE match_key = ? AND settled_at IS NULL
         """, (home_goals, away_goals,
               # None = dettagli non disponibili (diverso da "nessun marcatore/ammonito")
               None if scorers is None else json.dumps(scorers, ensure_ascii=False),
               None if cards is None else json.dumps(cards, ensure_ascii=False),
               None if penalties is None else json.dumps(penalties),
-              now, match_key))
+              yellows, now, match_key))
         conn.commit()
     except Exception as e:
         logger.error(f"Settle prediction error: {e}")

@@ -130,6 +130,10 @@ class CardAnalyzer:
         _n = sum(p.get("matches_eff", 0) for p in player_stats.values())
         league_player_ypm = (_y / _n) if _n > 50 else 0.18
 
+        # Gialli totali della partita: medie delle squadre (logic/card_totals.py)
+        from logic.card_totals import team_rates, base_expected, rivalry_kind, predict as predict_totals
+        totals_teams, totals_lg = team_rates(cache, current_ids)
+
         # Build player positions map
         player_positions_map = self.pa._build_player_positions(cache)
 
@@ -299,6 +303,15 @@ class CardAnalyzer:
             match_mult = 1.14 if is_derby else 1.06 if (pos_diff <= 3 and home_pos <= 6) else 1.0
             phase = (current_matchday + 1) / total_matchdays if total_matchdays else 0
             match_mult *= 0.91 if phase >= 0.9 else 0.96 if phase >= 0.8 else 1.0
+
+            try:
+                ph_w, pa_w = win_probs.get((home_id, away_id), (None, None))
+                card_totals = predict_totals(base_expected(home_id, away_id, totals_teams, totals_lg),
+                                             ref_mult=ref_multiplier, rivalry=rivalry_kind(home_name, away_name, is_derby),
+                                             p_home=ph_w, p_away=pa_w, phase=phase)
+            except Exception as e:
+                logger.warning("Gialli totali non calcolati per %s-%s: %s", home_name, away_name, e)
+                card_totals = None
 
             # Opponent danger factor: how much the opponent provokes fouls
             opp_danger_for_home = team_danger.get(away_id, league_avg_danger)
@@ -511,6 +524,7 @@ class CardAnalyzer:
                 "referee_multiplier": round(ref_multiplier, 2),
                 "league_avg_cards_pm": round(league_avg_cards_pm, 1),
                 "underdog_team": underdog_team,
+                "card_totals": card_totals,
                 "top_picks": picks[:top],
             })
 

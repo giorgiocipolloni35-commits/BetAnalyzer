@@ -168,6 +168,8 @@ def settle_pending(pa=None, fetch_details=False):
             if now - match_dt < timedelta(days=DETAILS_GRACE_DAYS):
                 continue  # aspetta i dettagli, altrimenti marcatori/cartellini risultano tutti sbagliati
             scorers = cards = None
+        yellows = (sum(1 for c in detail.get("cards", []) if c.get("card") in ("YELLOW", "YELLOW_RED"))
+                   if has_details and detail.get("lineup_ids") else None)
         penalties = None
         # Solo i dettagli Sofascore nuovi hanno anche i rigori sbagliati: dagli altri sembrerebbero meno
         if has_details and detail.get("ss_version", 1) >= 2:
@@ -175,7 +177,7 @@ def settle_pending(pa=None, fetch_details=False):
             given = penalties_awarded(detail)
             penalties = {side: sum(1 for p in given if p.get("team_id") == m[f"{side}Team"].get("id"))
                          for side in ("home", "away")}
-        settle_prediction_log(r["match_key"], ft["home"], ft["away"], scorers, cards, penalties)
+        settle_prediction_log(r["match_key"], ft["home"], ft["away"], scorers, cards, penalties, yellows)
         settled += 1
         logger.info(f"  ✅ Chiusa: {r['home_team']} - {r['away_team']} {ft['home']}-{ft['away']}"
                     f"{'' if has_details else ' (senza dettagli)'}")
@@ -640,6 +642,7 @@ def build_checks(days=30):
     triples = {"cards": [0, 0, 0.0], "scorers": [0, 0, 0.0]}  # partite, uscite, attese
     card_bets = []
     vs_odds = []  # titolari con la quota: noi contro i bookmaker
+    totals = {"3.5": [], "4.5": [], "exp": 0.0, "act": 0, "n": 0}
     for r in rows:
         settled = r["settled_at"] is not None and r["actual_home_goals"] is not None
         h, a = r["actual_home_goals"], r["actual_away_goals"]
@@ -659,7 +662,11 @@ def build_checks(days=30):
              "scorers_actual": scorers_actual,
              "draw_prob": round(r["model_draw"]) if r["model_draw"] is not None else None,
              "draw": (h == a) if settled else None,
-             "penalties": []}
+             "penalties": [], "totals": None}
+        tot = json.loads(r["card_totals_json"]) if "card_totals_json" in r.keys() and r["card_totals_json"] else None
+        if tot:
+            act = r["actual_yellows"] if settled and "actual_yellows" in r.keys() else None
+            m["totals"] = {"expected": tot.get("expected"), "over": tot.get("over") or {}, "actual": act}
         # Rigori: una riga per squadra, probabilità di averne almeno uno e rigori avuti
         pen_pred = json.loads(r["penalty_json"]) if "penalty_json" in r.keys() and r["penalty_json"] else {}
         pen_actual = (json.loads(r["actual_penalties"])
@@ -694,6 +701,12 @@ def build_checks(days=30):
                                         int(_was_booked(p.get("player"), cards_actual))))
         if m["draw_prob"] is not None:
             pts["draws"].append((m["draw_prob"], int(m["draw"])))
+        t = m["totals"]
+        if t and t["actual"] is not None:
+            totals["n"] += 1; totals["exp"] += t["expected"] or 0; totals["act"] += t["actual"]
+            for line in ("3.5", "4.5"):
+                if t["over"].get(line) is not None:
+                    totals[line].append((t["over"][line], int(t["actual"] > float(line))))
         pts["penalties"] += [(p["prob"], int(p["hit"])) for p in m["penalties"] if p["hit"] is not None]
 
     summary = {k: _summary(v) for k, v in pts.items()}
@@ -705,5 +718,7 @@ def build_checks(days=30):
         summary["cards"]["bets"] = {"count": len(card_bets), "profit": round(profit, 2),
                                     "roi": round(profit / len(card_bets) * 100, 1)}
     summary["cards_vs_odds"] = _cards_vs_odds(vs_odds)
+    summary["totals"] = ({"matches": totals["n"], "expected": round(totals["exp"], 1), "actual": totals["act"],
+                          "over35": _summary(totals["3.5"]), "over45": _summary(totals["4.5"])} if totals["n"] else None)
     return {"matches": matches, "summary": summary, "days": days,
             "settled": sum(m["settled"] for m in matches), "open": sum(not m["settled"] for m in matches)}
