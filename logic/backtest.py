@@ -488,6 +488,13 @@ def _picks_rows(picks, actual, hit_fn):
             for p in picks]
 
 
+def _rome(value):
+    """Data e ora italiane, come nelle email (nel database sono in UTC)."""
+    from zoneinfo import ZoneInfo
+    dt = _parse_dt(value)
+    return dt.astimezone(ZoneInfo("Europe/Rome")).strftime("%d/%m %H:%M") if dt else (value or "")
+
+
 def build_checks(days=30):
     """Per ogni partita con l'email: i primi 3 cartellini e marcatori proposti, il pareggio,
     e com'è andata. In cima i totali del periodo. days=None: tutto lo storico."""
@@ -515,7 +522,7 @@ def build_checks(days=30):
         official = bool(card_top) and all(p.get("starter") for p in card_top)
         card_ok = official and all((p.get("model") or 1) >= CARD_MODEL_OK for p in card_top)
         m = {"match": f"{r['home_team']} - {r['away_team']}", "league": r["league"],
-             "date": (r["match_date"] or "")[:16].replace("T", " "), "settled": settled,
+             "date": _rome(r["match_date"]), "settled": settled,
              "score": f"{h}-{a}" if settled else None,
              "cards": _picks_rows(card_top, cards_actual, _was_booked), "cards_official": official,
              "cards_actual": cards_actual,
