@@ -210,7 +210,7 @@ def load_data(force: bool = False, source: str = "sofascore"):
                 cache_dir = Path(__file__).parent / "cache"
                 for f in cache_dir.glob("*.json"):
                     # Le quote cartellini costano richieste del piano mensile: restano
-                    if not f.name.startswith(("card_odds_", "card_events_")):
+                    if not f.name.startswith(("card_odds_", "card_events_", "scorer_odds_")):
                         f.unlink(missing_ok=True)
                 logger.info("Cache svuotata")
 

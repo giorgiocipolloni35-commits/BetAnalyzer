@@ -838,6 +838,9 @@ class BetAnalyzerWorker:
         if cards:
             from scraper.card_odds import add_card_odds
             part("quote cartellini", lambda: add_card_odds([cards], league_key, os.getenv("ODDS_API_KEY", "")))
+        if scorers:
+            from scraper.card_odds import add_scorer_odds
+            part("quote marcatori", lambda: add_scorer_odds([scorers], league_key, os.getenv("ODDS_API_KEY", "")))
 
         # Rose, numeri di squadra
         from logic.roster import RosterManager

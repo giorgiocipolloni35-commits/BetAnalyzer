@@ -642,6 +642,7 @@ def build_checks(days=30):
     triples = {"cards": [0, 0, 0.0], "scorers": [0, 0, 0.0]}  # partite, uscite, attese
     card_bets = []
     vs_odds = []  # titolari con la quota: noi contro i bookmaker
+    vs_scorers = []
     totals = {"3.5": [], "4.5": [], "exp": 0.0, "act": 0, "n": 0}
     for r in rows:
         settled = r["settled_at"] is not None and r["actual_home_goals"] is not None
@@ -699,6 +700,11 @@ def build_checks(days=30):
                     if p.get("starter") and p.get("card_odds") and p.get("probability") is not None:
                         vs_odds.append((r["match_key"], float(p["probability"]) / 100, float(p["card_odds"]),
                                         int(_was_booked(p.get("player"), cards_actual))))
+        if scorers_actual is not None:
+            for p in json.loads(r["scorer_picks_json"] or "[]"):
+                if p.get("scorer_odds") and p.get("probability") is not None:
+                    vs_scorers.append((r["match_key"], float(p["probability"]) / 100, float(p["scorer_odds"]),
+                                       int(_name_hit(p.get("player"), scorers_actual))))
         if m["draw_prob"] is not None:
             pts["draws"].append((m["draw_prob"], int(m["draw"])))
         t = m["totals"]
@@ -718,6 +724,7 @@ def build_checks(days=30):
         summary["cards"]["bets"] = {"count": len(card_bets), "profit": round(profit, 2),
                                     "roi": round(profit / len(card_bets) * 100, 1)}
     summary["cards_vs_odds"] = _cards_vs_odds(vs_odds)
+    summary["scorers_vs_odds"] = _cards_vs_odds(vs_scorers)
     summary["totals"] = ({"matches": totals["n"], "expected": round(totals["exp"], 1), "actual": totals["act"],
                           "over35": _summary(totals["3.5"]), "over45": _summary(totals["4.5"])} if totals["n"] else None)
     return {"matches": matches, "summary": summary, "days": days,

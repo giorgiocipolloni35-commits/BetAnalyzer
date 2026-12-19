@@ -96,9 +96,9 @@ def _events(sport_key, api_key):
     return data or []
 
 
-def _event_odds(sport_key, event, api_key):
+def _event_odds(sport_key, event, api_key, market_key="player_to_receive_card", prefix="card_odds", reserve=None):
     """Quote di una partita: {"nome giocatore": [quota, quota, ...]}."""
-    path = CACHE_DIR / f"card_odds_{event['id']}.json"
+    path = CACHE_DIR / f"{prefix}_{event['id']}.json"
     data, saved = _read(path)
     now, kickoff = time.time(), _ts(event["commence_time"])
     if now >= kickoff:
@@ -106,17 +106,17 @@ def _event_odds(sport_key, event, api_key):
     fresh_enough = now - saved < MAX_AGE and not (kickoff - now < LAST_HOURS and saved < kickoff - LAST_HOURS)
     if data is not None and fresh_enough:
         return data
-    if _quota_low():
-        logger.warning("Quote cartellini: poche richieste rimaste questo mese, non scarico")
+    if _quota_low() or (reserve is not None and _remaining is not None and _remaining[0] < reserve):
+        logger.warning(f"Quote {prefix}: poche richieste rimaste questo mese, non scarico")
         return data or {}
     resp = _get(f"{sport_key}/events/{event['id']}/odds",
-                {"regions": "uk", "markets": "player_to_receive_card", "oddsFormat": "decimal"}, api_key)
+                {"regions": "uk", "markets": market_key, "oddsFormat": "decimal"}, api_key)
     if not isinstance(resp, dict):
         return data or {}
     prices = {}
     for bk in resp.get("bookmakers", []):
         for market in bk.get("markets", []):
-            if market.get("key") != "player_to_receive_card":
+            if market.get("key") != market_key:
                 continue
             for o in market.get("outcomes", []):
                 if o.get("name") == "Yes" and o.get("description") and (o.get("price") or 0) > 1:
@@ -179,6 +179,41 @@ def _player_prices(player, prices):
         hits = [(n, v) for n, v in hits if n == target]
     # Un bookmaker mette 1,01 a metà dei giocatori: è un segnaposto, non una quota
     return [q for _, v in hits for q in v if q >= MIN_PRICE]
+
+
+def _soon_pairs(matches, league_key, api_key):
+    now = time.time()
+    soon = []
+    for m in matches:
+        try:
+            if -3 * 3600 < _ts(m["utcDate"]) - now < WINDOW:
+                soon.append(m)
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not soon:
+        return None, []
+    sport_key = LEAGUES[league_key][0]
+    events = _events(sport_key, api_key)
+    return sport_key, [(m, e) for m in soon if (e := _find_event(m, events))]
+
+
+# Marcatori: una richiesta in più per partita, solo se il mese ne ha ancora parecchie.
+# I cartellini hanno la precedenza (le quote 1X2 tengono le ultime MIN_REMAINING).
+SCORER_RESERVE = 200
+
+
+def add_scorer_odds(matches, league_key, api_key):
+    """Aggiunge a ogni marcatore scorer_odds (quota media "segna in qualsiasi momento")."""
+    if not api_key or league_key not in CARD_LEAGUES:
+        return
+    sport_key, pairs = _soon_pairs(matches, league_key, api_key)
+    for m, e in pairs:
+        prices = _event_odds(sport_key, e, api_key, "player_goal_scorer_anytime", "scorer_odds", SCORER_RESERVE)
+        for pick in m.get("top_picks", []):
+            values = _player_prices(pick.get("player"), prices)
+            if values:
+                pick["scorer_odds"] = round(sum(values) / len(values), 2)
+                pick["scorer_odds_books"] = len(values)
 
 
 def add_card_odds(matches, league_key, api_key):
