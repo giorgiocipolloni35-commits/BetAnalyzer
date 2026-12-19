@@ -2245,6 +2245,11 @@ def api_marcatori(league_key):
                         all_matches.append(m)
                 except Exception as e:
                     logger.warning("Top10 marcatori skip %s: %s", lk, e)
+            # Solo i prossimi 7 giorni: altrimenti vincono partite di fra mesi. Se in 7 giorni
+            # non si gioca (sosta), le 30 partite più vicine.
+            limit = (datetime.now(timezone.utc) + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            near = [m for m in all_matches if (m.get("utcDate") or "") <= limit]
+            all_matches = near or sorted(all_matches, key=lambda x: x.get("utcDate") or "")[:30]
             # Sort by top pick probability and take best 10 matches
             all_matches.sort(key=lambda x: max((p["probability"] for p in x.get("top_picks", [])), default=0), reverse=True)
             matches_out = all_matches[:10]
@@ -2967,6 +2972,11 @@ def api_cartellini(league_key):
                         all_matches.append(m)
                 except Exception as e:
                     logger.warning("Top10 cartellini skip %s: %s", lk, e)
+            # Solo i prossimi 7 giorni: altrimenti vincono partite di fra mesi. Se in 7 giorni
+            # non si gioca (sosta), le 30 partite più vicine.
+            limit = (datetime.now(timezone.utc) + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            near = [m for m in all_matches if (m.get("utcDate") or "") <= limit]
+            all_matches = near or sorted(all_matches, key=lambda x: x.get("utcDate") or "")[:30]
             # Sort by top pick probability and take best 10 matches
             all_matches.sort(key=lambda x: max((p["probability"] for p in x.get("top_picks", [])), default=0), reverse=True)
             matches_out = all_matches[:10]
@@ -3214,6 +3224,11 @@ def api_doppiotempo(league_key):
                         all_matches.append(m)
                 except Exception as e:
                     logger.warning("Top10 doppiotempo skip %s: %s", lk, e)
+            # Solo i prossimi 7 giorni: altrimenti vincono partite di fra mesi. Se in 7 giorni
+            # non si gioca (sosta), le 30 partite più vicine.
+            limit = (datetime.now(timezone.utc) + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            near = [m for m in all_matches if (m.get("utcDate") or "") <= limit]
+            all_matches = near or sorted(all_matches, key=lambda x: x.get("utcDate") or "")[:30]
             all_matches.sort(
                 key=lambda x: max((p.get("probability", 0) for p in x.get("analysis", {}).get("predictions", [])), default=0),
                 reverse=True
