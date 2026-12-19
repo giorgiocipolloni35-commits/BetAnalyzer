@@ -292,6 +292,14 @@ class CardAnalyzer:
             away_name = away.get("name", "")
             is_derby = detect_derby(home_name, away_name) is not None
 
+            # Effetti della partita misurati su 25 anni di gialli (130.000 partite, football-data):
+            # derby +14%, scontro tra squadre di vertice vicine +6%; lotta salvezza e posizioni
+            # vicine nessun effetto; ultime giornate meno gialli (-9% nell'ultimo decimo, -4% prima).
+            # Si applicano dopo la taratura, che altrimenti li schiaccerebbe.
+            match_mult = 1.14 if is_derby else 1.06 if (pos_diff <= 3 and home_pos <= 6) else 1.0
+            phase = (current_matchday + 1) / total_matchdays if total_matchdays else 0
+            match_mult *= 0.91 if phase >= 0.9 else 0.96 if phase >= 0.8 else 1.0
+
             # Opponent danger factor: how much the opponent provokes fouls
             opp_danger_for_home = team_danger.get(away_id, league_avg_danger)
             opp_danger_for_away = team_danger.get(home_id, league_avg_danger)
@@ -393,17 +401,7 @@ class CardAnalyzer:
                 # giallo e precedenti con avversario e arbitro, tolti più sotto)
                 adjusted_prob = hist_ypm * fouls_mult * tackles_mult * role_mult * opp_mult * ref_multiplier
 
-                # MULTIPLIER 6: Match tension (rivalry, relegation, title race, DERBY)
-                tension_mult = 1.0
-                if is_derby:
-                    tension_mult = 1.20
-                elif pos_diff <= 3 and home_pos <= 6:
-                    tension_mult = 1.10
-                elif home_pos >= num_teams - 3 or away_pos >= num_teams - 3:
-                    tension_mult = 1.12
-                elif pos_diff <= 2:
-                    tension_mult = 1.08
-                adjusted_prob *= tension_mult
+                # La tensione della partita si applica dopo la taratura (match_mult): vedi sopra
 
                 # MULTIPLIER 7: Minutes normalization
                 mr = p.get("minutes_ratio")
@@ -447,7 +445,7 @@ class CardAnalyzer:
 
                 raw_prob = adjusted_prob
                 win_prob = win_probs.get((home_id, away_id), (None, None))[0 if is_home_team else 1]
-                adjusted_prob = calibrate(raw_prob, win_prob=win_prob)
+                adjusted_prob = 1 - (1 - calibrate(raw_prob, win_prob=win_prob)) ** match_mult
                 score = round(adjusted_prob * 100)
                 team_name = team_names.get(p["team_id"], "?")
 
@@ -468,7 +466,7 @@ class CardAnalyzer:
                     "matches_prev": p.get("matches_prev", 0),
                     "probability": score,
                     "adjusted_prob": round(adjusted_prob, 4),
-                    "probability_bench": round(calibrate(raw_prob, starter=False, win_prob=win_prob) * 100),
+                    "probability_bench": round((1 - (1 - calibrate(raw_prob, starter=False, win_prob=win_prob)) ** match_mult) * 100),
                     "model": CARD_MODEL,
                     "diffidato": is_diffidato,
                     "yellows_season": player_yellows_season,

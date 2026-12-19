@@ -1,0 +1,60 @@
+# Cartellini: cosa dicono 25 anni di partite
+
+Studio del 20/12/2026 su **133.681 partite** (20 campionati europei, stagioni 2000-01 → 2026-27,
+dati gratuiti di football-data.co.uk) più la stagione 2025-26 di Sofascore per i moduli.
+
+Metodo: per ogni partita un numero di gialli **atteso** calcolato solo con dati precedenti
+(quanti gialli prende di solito ciascuna squadra, quanti ne fa prendere all'avversaria, media del
+campionato, arbitro dove c'è). Poi si guarda dove i gialli veri si scostano dall'atteso.
+"Rapporto 1,10" = 10% di gialli in più del previsto.
+
+## Cosa conta
+
+| Situazione | Rapporto | Note |
+|---|---|---|
+| Derby della stessa città/zona | 1,09 | 4.362 partite |
+| Grandi rivalità (Real-Barça, Inter-Juve, Celtic-Rangers…) | 1,26 | 743 partite |
+| Derby dal 2019 (con il VAR) | 1,10 | l'effetto non è sparito |
+| Squadra di casa strafavorita | 0,82 | partite a senso unico: meno falli |
+| La squadra favorita (per i suoi gialli) | 0,91 | chi ha la palla fa meno falli |
+| Partita equilibrata | 1,02 | |
+| Arbitro severo (storico ×1,15 o più) | 1,08 | conta davvero |
+| Arbitro morbido (×0,85 o meno) | 0,89 | |
+| Ultimo 10% della stagione | 0,91 | |
+| Fine stagione, niente in palio per entrambe | 0,90 | |
+| Agosto-ottobre | 1,04-1,05 | arbitri più severi a inizio stagione |
+| Maggio | 0,89 | |
+
+## Cosa NON conta (nonostante si creda)
+
+- **Modulo contro modulo**: difesa a 3 o a 4, una o due punte, con o senza ali: tutto entro ±4%,
+  cioè rumore (5.832 squadre-partita, 2025-26).
+- **Precedente cattivo**: se l'ultima sfida tra le due è stata piena di gialli o di espulsioni,
+  la prossima non ne ha di più (rapporto 0,99). Niente "vendetta".
+- **Lotta salvezza / posizioni vicine in classifica**: nessun effetto (0,97-0,98, come le altre).
+- **Giorno della settimana**: nessun effetto.
+- **Neopromosse**: leggermente meno gialli (0,96), effetto piccolo.
+
+## Livello del campionato
+
+I gialli a partita cambiano negli anni. Stagione in corso contro la scorsa: Serie A −11% (3,3 a
+partita, il livello più basso in 20 anni), Premier +11% (4,2), Liga +2%, Bundesliga −3%, Ligue 1 −5%.
+Per prevedere la seconda metà di stagione conviene mescolare la stagione scorsa (circa 65-75%)
+con quella in corso (25-35%): fidarsi solo della stagione in corso sbaglia di più.
+
+## Cosa è cambiato nel modello (scraper/cards.py)
+
+- Derby: +14% (prima +20% schiacciato dalla taratura, in pratica +6-7%).
+- Scontro tra squadre di vertice vicine: +6% (prima +10%).
+- Lotta salvezza e posizioni vicine: tolti (prima +12% e +8%, smentiti dai dati).
+- Ultime giornate: −4% nell'80-90% della stagione, −9% nell'ultimo decimo.
+- Questi effetti ora si applicano **dopo** la taratura, così valgono quanto misurato.
+
+Prova sul modello dei giocatori (2025-26, 42.000 presenze): log loss +0,1%; nelle ultime
+giornate i gialli attesi passano da 990 a 889 contro 860 veri.
+
+## Limiti
+
+- Chi prende il giallo resta in gran parte caso: anche i bookmaker ordinano bene solo il 60% delle
+  coppie (50 = a caso).
+- L'arbitro è nei dati solo per Inghilterra e Scozia; i moduli solo per una stagione.
