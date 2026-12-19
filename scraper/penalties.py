@@ -161,6 +161,15 @@ def current_season_only(cache, league_code, current_ids=None):
     return in_calendar_order(sub, league_code)
 
 
+def under_way(data):
+    """Solo le partite in corso. Serve quando un campionato non ha partite in programma:
+    a stagione finita (Brasileirão a dicembre) le "finite" sono tutta la stagione, e
+    venivano mostrate come prossime partite."""
+    if not data:
+        return None
+    return dict(data, matches=[m for m in data.get("matches", []) if m.get("status") in ("IN_PLAY", "PAUSED")])
+
+
 def _penalty_label(detail):
     """"12/12 (G16)": con la data, perché anticipi e recuperi hanno un numero di giornata
     che da solo trae in inganno. None se la squadra non ha ancora avuto rigori."""
@@ -692,7 +701,7 @@ class PenaltyAnalyzer:
 
         # Se non abbiamo partite scheduled (API quota esaurita), usa le live come next_matches
         if not next_matches and today_live:
-            for m in today_live.get("matches", []):
+            for m in under_way(today_live).get("matches", []):
                 h_id = m["homeTeam"]["id"]
                 a_id = m["awayTeam"]["id"]
                 h_name = m["homeTeam"]["name"]

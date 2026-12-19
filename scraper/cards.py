@@ -163,8 +163,10 @@ class CardAnalyzer:
                         break
 
         if not scheduled_data or not scheduled_data.get("matches"):
-            if today_live and today_live.get("matches"):
-                scheduled_data = today_live
+            from scraper.penalties import under_way
+            live_now = under_way(today_live)
+            if live_now and live_now.get("matches"):
+                scheduled_data = live_now
             else:
                 return {"matches": [], "error": "Nessuna partita programmata"}
 
