@@ -450,3 +450,100 @@ def _value_row(market, v):
         "clv": round(v["clv_sum"] / v["clv_n"] * 100, 1) if v["clv_n"] else None,
         "beat_close_pct": round(v["beat_close"] / v["clv_n"] * 100) if v["clv_n"] else None,
     }
+
+
+# ─────────────────────────────────────────────
+# Controlli: proposto nelle email e uscito davvero, partita per partita
+# ─────────────────────────────────────────────
+TOP_PICKS = 3
+
+
+def _top(picks_json, n=TOP_PICKS):
+    """I primi n dell'email per probabilità, le due squadre insieme."""
+    picks = [p for p in json.loads(picks_json or "[]") if p.get("probability") is not None]
+    return sorted(picks, key=lambda p: -float(p["probability"]))[:n]
+
+
+def _summary(points):
+    """points: [(probabilità %, 0/1)] → presi, attesi, percentuali."""
+    n = len(points)
+    if not n:
+        return None
+    hits = sum(h for _, h in points)
+    expected = sum(p for p, _ in points) / 100
+    return {"count": n, "hits": hits, "expected": round(expected, 1),
+            "hit_rate": round(hits / n * 100), "predicted_rate": round(expected / n * 100)}
+
+
+def _picks_rows(picks, actual, hit_fn):
+    return [{"player": p.get("player"), "prob": round(float(p["probability"])),
+             "odds": p.get("card_odds"), "hit": None if actual is None else hit_fn(p.get("player"), actual)}
+            for p in picks]
+
+
+def build_checks(days=30):
+    """Per ogni partita con l'email: i primi 3 cartellini e marcatori proposti, il pareggio,
+    e com'è andata. In cima i totali del periodo. days=None: tutto lo storico."""
+    from db.database import _get_conn
+    conn = _get_conn()
+    try:
+        since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat() if days else ""
+        rows = conn.execute("""SELECT * FROM prediction_log WHERE match_date >= ?
+                               ORDER BY match_date DESC""", (since,)).fetchall()
+    finally:
+        conn.close()
+
+    matches = []
+    pts = {"cards": [], "scorers": [], "draws": []}
+    triples = {"cards": [0, 0, 0.0], "scorers": [0, 0, 0.0]}  # partite, uscite, attese
+    card_bets = []
+    for r in rows:
+        settled = r["settled_at"] is not None and r["actual_home_goals"] is not None
+        h, a = r["actual_home_goals"], r["actual_away_goals"]
+        cards_actual = json.loads(r["actual_cards"]) if settled and r["actual_cards"] is not None else None
+        scorers_actual = json.loads(r["actual_scorers"]) if settled and r["actual_scorers"] is not None else None
+
+        card_top = _top(r["card_picks_json"])
+        # Le probabilità vecchie non erano tarate e senza formazioni ufficiali chi non gioca viene rimborsato
+        official = bool(card_top) and all(p.get("starter") for p in card_top)
+        card_ok = official and all((p.get("model") or 1) >= CARD_MODEL_OK for p in card_top)
+        m = {"match": f"{r['home_team']} - {r['away_team']}", "league": r["league"],
+             "date": (r["match_date"] or "")[:16].replace("T", " "), "settled": settled,
+             "score": f"{h}-{a}" if settled else None,
+             "cards": _picks_rows(card_top, cards_actual, _was_booked), "cards_official": official,
+             "cards_actual": cards_actual,
+             "scorers": _picks_rows(_top(r["scorer_picks_json"]), scorers_actual, _name_hit),
+             "scorers_actual": scorers_actual,
+             "draw_prob": round(r["model_draw"]) if r["model_draw"] is not None else None,
+             "draw": (h == a) if settled else None}
+        matches.append(m)
+        if not settled:
+            continue
+
+        for key, rows_, ok in (("cards", m["cards"], card_ok), ("scorers", m["scorers"], True)):
+            if not ok or not rows_ or rows_[0]["hit"] is None:
+                continue
+            pts[key] += [(p["prob"], int(p["hit"])) for p in rows_]
+            if len(rows_) == TOP_PICKS:
+                t = triples[key]
+                t[0] += 1
+                t[1] += all(p["hit"] for p in rows_)
+                prob = 1.0
+                for p in rows_:
+                    prob *= p["prob"] / 100
+                t[2] += prob
+            if key == "cards":
+                card_bets += [p for p in rows_ if p["odds"]]
+        if m["draw_prob"] is not None:
+            pts["draws"].append((m["draw_prob"], int(m["draw"])))
+
+    summary = {k: _summary(v) for k, v in pts.items()}
+    for key, (n, won, exp) in triples.items():
+        if summary[key] and n:
+            summary[key]["triples"] = {"matches": n, "won": won, "expected": round(exp, 2)}
+    if summary["cards"] and card_bets:
+        profit = sum(p["odds"] - 1 if p["hit"] else -1 for p in card_bets)
+        summary["cards"]["bets"] = {"count": len(card_bets), "profit": round(profit, 2),
+                                    "roi": round(profit / len(card_bets) * 100, 1)}
+    return {"matches": matches, "summary": summary, "days": days,
+            "settled": sum(m["settled"] for m in matches), "open": sum(not m["settled"] for m in matches)}

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Controlli — BetAnalyzer{% endblock %}
+
+{% block content %}
+<style>
+  .ck-note { color: #94a3b8; font-size: 0.9rem; margin: 0.25rem 0 1rem; max-width: 72ch; }
+  .ck-periods { display: flex; gap: 0.5rem; margin: 0 0 1rem; }
+  .ck-periods a { padding: 0.3rem 0.8rem; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); color: #cbd5e1; text-decoration: none; font-size: 0.85rem; }
+  .ck-periods a.on { background: #38bdf8; color: #0f172a; border-color: #38bdf8; }
+  .ck-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+  .ck-panel { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 1rem; }
+  .ck-panel h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+  .ck-big { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ck-line { font-size: 0.85rem; color: #cbd5e1; margin-top: 0.3rem; }
+  .ck-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  .ck-table th, .ck-table td { padding: 0.45rem 0.5rem; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; text-align: left; }
+  .ck-table th { color: #94a3b8; font-weight: 500; }
+  .ck-pick { display: block; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .hit { color: #4ade80; } .miss { color: #f87171; } .muted { color: #64748b; }
+  .ck-actual { color: #94a3b8; font-size: 0.78rem; margin-top: 0.25rem; }
+</style>
+<div class="page-wrap">
+  <h1 class="page-title">Controlli</h1>
+  <p class="page-subtitle">Quello che ti abbiamo proposto nelle email, messo accanto a com'è andata davvero.</p>
+
+  <div class="ck-periods">
+    {% for key, label in [("7", "7 giorni"), ("30", "30 giorni"), ("tutto", "Tutto")] %}
+    <a href="?giorni={{ key }}" class="{% if (r.days|string == key) or (r.days is none and key == 'tutto') %}on{% endif %}">{{ label }}</a>
+    {% endfor %}
+  </div>
+
+  {% set s = r.summary %}
+  <div class="ck-grid">
+    <div class="ck-panel">
+      <h3>🟨 Cartellini, primi 3 per partita</h3>
+      {% if s.cards %}
+      <div class="ck-big">{{ s.cards.hits }} su {{ s.cards.count }} <span class="muted" style="font-size:1rem">({{ s.cards.hit_rate }}%)</span></div>
+      <div class="ck-line">Attesi {{ "%.1f"|format(s.cards.expected) }} ({{ s.cards.predicted_rate }}%): {% if s.cards.hits >= s.cards.expected %}<span class="hit">in linea o meglio</span>{% else %}<span class="miss">sotto le attese</span>{% endif %}</div>
+      {% if s.cards.triples %}<div class="ck-line">Tutti e 3 ammoniti: {{ s.cards.triples.won }} partite su {{ s.cards.triples.matches }} (attese {{ "%.2f"|format(s.cards.triples.expected) }})</div>{% endif %}
+      {% if s.cards.bets %}<div class="ck-line">1 € su ognuno alla quota media: <span class="{{ 'hit' if s.cards.bets.profit >= 0 else 'miss' }}">{{ "%+.2f"|format(s.cards.bets.profit) }} € su {{ s.cards.bets.count }} ({{ "%+.1f"|format(s.cards.bets.roi) }}%)</span></div>{% endif %}
+      {% else %}<div class="ck-line muted">Nessuna partita chiusa con le formazioni ufficiali.</div>{% endif %}
+    </div>
+    <div class="ck-panel">
+      <h3>⚽ Marcatori, primi 3 per partita</h3>
+      {% if s.scorers %}
+      <div class="ck-big">{{ s.scorers.hits }} su {{ s.scorers.count }} <span class="muted" style="font-size:1rem">({{ s.scorers.hit_rate }}%)</span></div>
+      <div class="ck-line">Attesi {{ "%.1f"|format(s.scorers.expected) }} ({{ s.scorers.predicted_rate }}%): {% if s.scorers.hits >= s.scorers.expected %}<span class="hit">in linea o meglio</span>{% else %}<span class="miss">sotto le attese</span>{% endif %}</div>
+      {% if s.scorers.triples %}<div class="ck-line">Tutti e 3 a segno: {{ s.scorers.triples.won }} partite su {{ s.scorers.triples.matches }} (attese {{ "%.2f"|format(s.scorers.triples.expected) }})</div>{% endif %}
+      {% else %}<div class="ck-line muted">Nessuna partita chiusa.</div>{% endif %}
+    </div>
+    <div class="ck-panel">
+      <h3>🟰 Pareggi</h3>
+      {% if s.draws %}
+      <div class="ck-big">{{ s.draws.hits }} su {{ s.draws.count }} <span class="muted" style="font-size:1rem">({{ s.draws.hit_rate }}%)</span></div>
+      <div class="ck-line">Attesi {{ "%.1f"|format(s.draws.expected) }} ({{ s.draws.predicted_rate }}%): {% if s.draws.hits >= s.draws.expected %}più pareggi del previsto{% else %}meno pareggi del previsto{% endif %}</div>
+      {% else %}<div class="ck-line muted">Nessuna partita chiusa.</div>{% endif %}
+    </div>
+  </div>
+
+  <p class="ck-note">"Attesi" è la somma delle probabilità: se proponiamo tre giocatori al 25%, in media ne esce 0,75 a partita.
+    Con poche partite le differenze sono normali: per giudicare servono almeno un centinaio di proposte.
+    Nei totali dei cartellini entrano solo le email con le formazioni ufficiali.
+    I risultati arrivano di notte, dopo la partita: fino ad allora la riga resta "in attesa".</p>
+
+  <table class="ck-table">
+    <thead><tr><th>Partita</th><th>Cartellini proposti</th><th>Marcatori proposti</th><th>Pareggio</th></tr></thead>
+    <tbody>
+    {% for m in r.matches %}
+    <tr>
+      <td><strong>{{ m.match }}</strong><div class="muted">{{ m.league }} · {{ m.date }}</div>
+        <div>{% if m.settled %}Finale {{ m.score }}{% else %}<span class="muted">in attesa</span>{% endif %}</div></td>
+      <td>
+        {% for p in m.cards %}<span class="ck-pick {{ 'hit' if p.hit else ('miss' if p.hit is sameas false else '') }}">{{ '✅' if p.hit else ('❌' if p.hit is sameas false else '·') }} {{ p.player }} {{ p.prob }}%</span>{% endfor %}
+        {% if m.cards and not m.cards_official %}<div class="ck-actual">senza formazioni ufficiali</div>{% endif %}
+        {% if m.cards_actual is not none %}<div class="ck-actual">Ammoniti: {{ m.cards_actual|join(", ") if m.cards_actual else "nessuno" }}</div>
+        {% elif m.settled %}<div class="ck-actual">ammoniti non disponibili</div>{% endif %}
+      </td>
+      <td>
+        {% for p in m.scorers %}<span class="ck-pick {{ 'hit' if p.hit else ('miss' if p.hit is sameas false else '') }}">{{ '✅' if p.hit else ('❌' if p.hit is sameas false else '·') }} {{ p.player }} {{ p.prob }}%</span>{% endfor %}
+        {% if m.scorers_actual is not none %}<div class="ck-actual">A segno: {{ m.scorers_actual|join(", ") if m.scorers_actual else "nessuno" }}</div>
+        {% elif m.settled %}<div class="ck-actual">marcatori non disponibili</div>{% endif %}
+      </td>
+      <td>{% if m.draw_prob is not none %}{{ m.draw_prob }}%{% endif %}
+        {% if m.draw is sameas true %}<div class="hit">✅ pareggio</div>{% elif m.draw is sameas false %}<div class="muted">no</div>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">Nessuna email in questo periodo.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
