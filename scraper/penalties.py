@@ -814,8 +814,8 @@ class PenaltyAnalyzer:
         # restano solo come informazione. L'astinenza non conta: i rigori non
         # "spettano" a chi non ne ha da tempo.
         PREV_W = 0.5      # stagione scorsa a metà peso
-        K_TEAM = 10       # partite "virtuali" di media lega per squadra
-        K_REF = 15        # idem per l'arbitro
+        K_TEAM = 100      # partite "virtuali" di media lega per squadra (prova: 10 peggio della media)
+        K_REF = 200       # arbitro: nelle prove conta pochissimo
 
         def _team_counts(source):
             out = {}
