@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.the-odds-api.com/v4/sports"
 # Campionati con quote sui cartellini (verificato il 12/12/2026: gli altri rispondono vuoto)
+MIN_PRICE = 1.10  # sotto, nessun giallo a un giocatore viene quotato davvero
 CARD_LEAGUES = {"italy_serie_a", "england_premier_league", "spain_la_liga",
                 "germany_bundesliga", "france_ligue_1"}
 WINDOW = 48 * 3600
@@ -176,7 +177,8 @@ def _player_prices(player, prices):
     # Due persone diverse per lo stesso giocatore (es. "S. Esposito"): meglio niente
     if any(not _same_person(x, y) for x, _ in hits for y, _ in hits):
         hits = [(n, v) for n, v in hits if n == target]
-    return [q for _, v in hits for q in v]
+    # Un bookmaker mette 1,01 a metà dei giocatori: è un segnaposto, non una quota
+    return [q for _, v in hits for q in v if q >= MIN_PRICE]
 
 
 def add_card_odds(matches, league_key, api_key):
