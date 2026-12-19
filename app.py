@@ -3986,7 +3986,7 @@ def backtest_page():
 
 @app.route("/controlli")
 def checks_page():
-    """Proposto nelle email e uscito davvero: cartellini, marcatori, pareggi."""
+    """Proposto nelle email e uscito davvero: cartellini, marcatori, pareggi, rigori."""
     from logic.backtest import build_checks
     days = {"7": 7, "30": 30, "tutto": None}.get(request.args.get("giorni", "30"), 30)
     return render_template("controlli.html", r=build_checks(days), state=_state)

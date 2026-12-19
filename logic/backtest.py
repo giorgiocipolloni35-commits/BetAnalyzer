@@ -153,7 +153,14 @@ def settle_pending(pa=None):
             if now - match_dt < timedelta(days=DETAILS_GRACE_DAYS):
                 continue  # aspetta i dettagli, altrimenti marcatori/cartellini risultano tutti sbagliati
             scorers = cards = None
-        settle_prediction_log(r["match_key"], ft["home"], ft["away"], scorers, cards)
+        penalties = None
+        # Solo i dettagli Sofascore nuovi hanno anche i rigori sbagliati: dagli altri sembrerebbero meno
+        if has_details and detail.get("ss_version", 1) >= 2:
+            from scraper.penalties import penalties_awarded
+            given = penalties_awarded(detail)
+            penalties = {side: sum(1 for p in given if p.get("team_id") == m[f"{side}Team"].get("id"))
+                         for side in ("home", "away")}
+        settle_prediction_log(r["match_key"], ft["home"], ft["away"], scorers, cards, penalties)
         settled += 1
         logger.info(f"  ✅ Chiusa: {r['home_team']} - {r['away_team']} {ft['home']}-{ft['away']}"
                     f"{'' if has_details else ' (senza dettagli)'}")
@@ -494,7 +501,7 @@ def build_checks(days=30):
         conn.close()
 
     matches = []
-    pts = {"cards": [], "scorers": [], "draws": []}
+    pts = {"cards": [], "scorers": [], "draws": [], "penalties": []}
     triples = {"cards": [0, 0, 0.0], "scorers": [0, 0, 0.0]}  # partite, uscite, attese
     card_bets = []
     for r in rows:
@@ -515,7 +522,18 @@ def build_checks(days=30):
              "scorers": _picks_rows(_top(r["scorer_picks_json"]), scorers_actual, _name_hit),
              "scorers_actual": scorers_actual,
              "draw_prob": round(r["model_draw"]) if r["model_draw"] is not None else None,
-             "draw": (h == a) if settled else None}
+             "draw": (h == a) if settled else None,
+             "penalties": []}
+        # Rigori: una riga per squadra, probabilità di averne almeno uno e rigori avuti
+        pen_pred = json.loads(r["penalty_json"]) if "penalty_json" in r.keys() and r["penalty_json"] else {}
+        pen_actual = (json.loads(r["actual_penalties"])
+                      if settled and "actual_penalties" in r.keys() and r["actual_penalties"] else None)
+        for side, team in (("home", r["home_team"]), ("away", r["away_team"])):
+            pred = pen_pred.get(side)
+            if pred and pred.get("prob") is not None:
+                got = None if pen_actual is None else pen_actual.get(side, 0)
+                m["penalties"].append({"team": team, "prob": round(pred["prob"]), "taker": pred.get("taker"),
+                                       "got": got, "hit": None if got is None else got > 0})
         matches.append(m)
         if not settled:
             continue
@@ -536,6 +554,7 @@ def build_checks(days=30):
                 card_bets += [p for p in rows_ if p["odds"]]
         if m["draw_prob"] is not None:
             pts["draws"].append((m["draw_prob"], int(m["draw"])))
+        pts["penalties"] += [(p["prob"], int(p["hit"])) for p in m["penalties"] if p["hit"] is not None]
 
     summary = {k: _summary(v) for k, v in pts.items()}
     for key, (n, won, exp) in triples.items():

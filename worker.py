@@ -823,6 +823,18 @@ class BetAnalyzerWorker:
         score_model = analyzer("risultato", lambda: CorrectScoreAnalyzer(fd_key).analyze_league(league_key))
         if score_model and m_dict.get("odds"):
             score_model = part("stime dalle quote", lambda: CorrectScoreAnalyzer(fd_key).with_odds(score_model, m_dict["odds"]), score_model)
+        def penalty():
+            # Probabilità che ognuna delle due abbia almeno un rigore, come nella pagina Rigori
+            rows = {t.get("team_id"): t for t in self.pa.analyze_league(league_key, skip_fetch=True)}
+            out = {}
+            for side in ("home", "away"):
+                t = rows.get(ids[side]) or rows.get(str(ids[side]))
+                if t and t.get("probability_score") is not None:
+                    takers = t.get("penalty_takers") or []
+                    out[side] = {"prob": t["probability_score"], "team": t.get("team"),
+                                 "taker": takers[0]["player"] if takers else None}
+            return out or None
+        penalty_pred = part("rigori", penalty) if known else None
         if cards:
             from scraper.card_odds import add_card_odds
             part("quote cartellini", lambda: add_card_odds([cards], league_key, os.getenv("ODDS_API_KEY", "")))
@@ -902,6 +914,7 @@ class BetAnalyzerWorker:
             "halves": part("primo tempo", half_rows, []),
             "lineups": {s: part("formazione", lambda: lineup(s), []) for s in ("home", "away")},
             "absent": {s: part("assenti", lambda: absent(s), []) for s in ("home", "away")},
+            "penalty": penalty_pred,
         }
         report["notes"] = self._report_notes(m_dict, ids, stats, betting, part)
         return report, score_model
@@ -1000,7 +1013,8 @@ class BetAnalyzerWorker:
             everyone = lambda key: sorted(report[key]["home"] + report[key]["away"], key=lambda p: -p["probability"])
             save_prediction_log(match_key=f"{home}_vs_{away}_{m_dict['match_date'][:10]}", home_team=home, away_team=away,
                                 league=m_dict["league"], match_date=m_dict["match_date"], cs_data=score_model or None,
-                                scorer_picks=everyone("scorers"), card_picks=everyone("cards"))
+                                scorer_picks=everyone("scorers"), card_picks=everyone("cards"),
+                                penalty=report.get("penalty"))
         except Exception as e:
             logger.warning(f"Prediction log error: {e}")
 

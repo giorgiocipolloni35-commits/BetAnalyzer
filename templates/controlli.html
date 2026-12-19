@@ -55,6 +55,13 @@
       <div class="ck-line">Attesi {{ "%.1f"|format(s.draws.expected) }} ({{ s.draws.predicted_rate }}%): {% if s.draws.hits >= s.draws.expected %}più pareggi del previsto{% else %}meno pareggi del previsto{% endif %}</div>
       {% else %}<div class="ck-line muted">Nessuna partita chiusa.</div>{% endif %}
     </div>
+    <div class="ck-panel">
+      <h3>🎯 Rigori, per squadra</h3>
+      {% if s.penalties %}
+      <div class="ck-big">{{ s.penalties.hits }} su {{ s.penalties.count }} <span class="muted" style="font-size:1rem">({{ s.penalties.hit_rate }}%)</span></div>
+      <div class="ck-line">Attesi {{ "%.1f"|format(s.penalties.expected) }} ({{ s.penalties.predicted_rate }}%): {% if s.penalties.hits >= s.penalties.expected %}<span class="hit">in linea o meglio</span>{% else %}<span class="miss">sotto le attese</span>{% endif %}</div>
+      {% else %}<div class="ck-line muted">Le probabilità dei rigori si registrano dalle prossime email in poi.</div>{% endif %}
+    </div>
   </div>
 
   <p class="ck-note">"Attesi" è la somma delle probabilità: se proponiamo tre giocatori al 25%, in media ne esce 0,75 a partita.
@@ -63,7 +70,7 @@
     I risultati arrivano di notte, dopo la partita: fino ad allora la riga resta "in attesa".</p>
 
   <table class="ck-table">
-    <thead><tr><th>Partita</th><th>Cartellini proposti</th><th>Marcatori proposti</th><th>Pareggio</th></tr></thead>
+    <thead><tr><th>Partita</th><th>Cartellini proposti</th><th>Marcatori proposti</th><th>Pareggio</th><th>Rigori</th></tr></thead>
     <tbody>
     {% for m in r.matches %}
     <tr>
@@ -82,9 +89,10 @@
       </td>
       <td>{% if m.draw_prob is not none %}{{ m.draw_prob }}%{% endif %}
         {% if m.draw is sameas true %}<div class="hit">✅ pareggio</div>{% elif m.draw is sameas false %}<div class="muted">no</div>{% endif %}</td>
+      <td>{% for p in m.penalties %}<span class="ck-pick {{ 'hit' if p.hit else ('miss' if p.hit is sameas false else '') }}">{{ '✅' if p.hit else ('❌' if p.hit is sameas false else '·') }} {{ p.team }} {{ p.prob }}%{% if p.got %} ({{ p.got }}){% endif %}</span>{% else %}<span class="muted">–</span>{% endfor %}</td>
     </tr>
     {% else %}
-    <tr><td colspan="4" class="muted">Nessuna email in questo periodo.</td></tr>
+    <tr><td colspan="5" class="muted">Nessuna email in questo periodo.</td></tr>
     {% endfor %}
     </tbody>
   </table>
