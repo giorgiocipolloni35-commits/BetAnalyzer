@@ -216,6 +216,19 @@ def add_scorer_odds(matches, league_key, api_key):
                 pick["scorer_odds_books"] = len(values)
 
 
+# Miscela con le quote: dal vivo (238 titolari, 19/12/2026) le quote ordinano meglio di noi
+# (60 contro 57) e metà e metà sbaglia meno delle nostre sole (+1,1% contro -0,2%).
+# Margine dei bookmaker sui gialli circa 22%: la probabilità della quota è 1/quota / 1,22.
+BLEND_MODEL = 0.5
+BOOK_K = 1 / 1.22
+
+
+def blend(model_pct, odds):
+    """Probabilità (0-100) metà nostra e metà dei bookmaker, senza il loro margine."""
+    book = min(100 * BOOK_K / odds, 95)
+    return BLEND_MODEL * model_pct + (1 - BLEND_MODEL) * book
+
+
 def add_card_odds(matches, league_key, api_key):
     """Aggiunge a ogni pick card_odds (quota media) e card_odds_books (quanti
     bookmaker). Se le quote non ci sono i campi restano assenti."""
@@ -242,3 +255,8 @@ def add_card_odds(matches, league_key, api_key):
             if values:
                 pick["card_odds"] = round(sum(values) / len(values), 2)
                 pick["card_odds_books"] = len(values)
+                if pick.get("probability") is not None and "probability_model" not in pick:
+                    pick["probability_model"] = pick["probability"]
+                    pick["probability"] = round(blend(pick["probability"], pick["card_odds"]))
+                    if pick.get("adjusted_prob") is not None:
+                        pick["adjusted_prob"] = pick["probability"] / 100

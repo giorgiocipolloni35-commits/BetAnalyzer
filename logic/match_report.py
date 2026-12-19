@@ -375,6 +375,8 @@ def to_html(r, site_url=""):
         if rows:
             cards += _team(team) + _table(["Giocatore", "Prob.", "Quota giusta", "Quota media"], rows)
     note = "Probabilità corrette su due stagioni di partite vere. Quota giusta = 100 diviso la probabilità."
+    if has_odds:
+        note += " Quando c'è la quota, la probabilità è metà nostra e metà dei bookmaker (tolto il loro margine): insieme sbagliano meno."
     if any(p.get("probability_site") is not None for side in ("home", "away") for p in r["cards"][side]):
         note += (" Con le formazioni ufficiali la probabilità conta anche gli avversari in campo:"
                  " se subiscono tanti falli sale, e per i terzini conta l'ala di fronte. Per questo può differire dal sito.")

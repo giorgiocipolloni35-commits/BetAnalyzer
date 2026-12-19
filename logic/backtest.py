@@ -697,8 +697,10 @@ def build_checks(days=30):
             if key == "cards":
                 card_bets += [p for p in rows_ if p["odds"]]
                 for p in json.loads(r["card_picks_json"] or "[]"):
-                    if p.get("starter") and p.get("card_odds") and p.get("probability") is not None:
-                        vs_odds.append((r["match_key"], float(p["probability"]) / 100, float(p["card_odds"]),
+                    # "Nostre" = il modello da solo, anche quando l'email mostrava la miscela con le quote
+                    ours = p.get("probability_model", p.get("probability"))
+                    if p.get("starter") and p.get("card_odds") and ours is not None:
+                        vs_odds.append((r["match_key"], float(ours) / 100, float(p["card_odds"]),
                                         int(_was_booked(p.get("player"), cards_actual))))
         if scorers_actual is not None:
             for p in json.loads(r["scorer_picks_json"] or "[]"):

@@ -281,7 +281,7 @@ def save_prediction_log(match_key: str, home_team: str, away_team: str,
     sc_json = _slim_picks(scorer_picks, ["player", "team", "probability", "goals", "avg_minutes", "scorer_odds", "scorer_odds_books"], top=22)
     # Cartellini: tutti i titolari, con la quota media letta prima della partita
     cd_json = _slim_picks(card_picks, ["player", "team", "probability", "yellows", "avg_minutes",
-                                       "card_odds", "card_odds_books", "starter", "model"], top=22)
+                                       "card_odds", "card_odds_books", "starter", "model", "probability_model"], top=22)
 
     try:
         conn.execute("""
