@@ -146,24 +146,38 @@ def get_league_records(league_key: str) -> dict:
     team_list = [t for t in teams.values() if t["matches"] >= 5]
     ref_list = [r for r in refs.values() if r["matches"] >= 5]
 
-    def _top(lst, key, n=3, reverse=True):
-        s = sorted(lst, key=lambda x: x[key], reverse=reverse)
-        return [{"name": x["name"], "value": x[key], "matches": x["matches"],
-                 "per_game": round(x[key] / max(x["matches"], 1), 2)} for x in s[:n]]
+    def _top(lst, key, n=3, reverse=True, by_rate=False):
+        """Primi n. Squadre: per totale e, a parità, per media a partita (le squadre non hanno
+        giocato tutte lo stesso numero di partite). Arbitri (by_rate): per media a partita, perché
+        dirigono da 5 a 12 partite. I pari merito hanno lo stesso posto; quelli rimasti fuori dai
+        primi n si contano in "tied_more"."""
+        def sort_key(x):
+            rate = round(x[key] / max(x["matches"], 1), 2)
+            return (rate, x[key]) if by_rate else (x[key], rate)
+        s = sorted(lst, key=sort_key, reverse=reverse)
+        out = []
+        for i, x in enumerate(s[:n]):
+            rank = out[-1]["rank"] if out and sort_key(x) == sort_key(s[i - 1]) else i + 1
+            out.append({"name": x["name"], "value": x[key], "matches": x["matches"], "rank": rank,
+                        "per_game": round(x[key] / max(x["matches"], 1), 2)})
+        if out:
+            out[-1]["tied_more"] = sum(1 for x in s[n:] if sort_key(x) == sort_key(s[n - 1]))
+        return out
 
     records = {
         "team_most_cards": _top(team_list, "total_cards"),
         "team_most_yellows": _top(team_list, "yellows"),
         "team_most_reds": _top(team_list, "reds"),
+        # football-data registra il rigore solo se è gol: sono rigori segnati, non concessi
         "team_most_penalties_for": _top(team_list, "penalties_for"),
         "team_least_penalties_for": _top(team_list, "penalties_for", reverse=False),
         "team_most_goals_1st": _top(team_list, "goals_1st_half"),
         "team_most_goals_2nd": _top(team_list, "goals_2nd_half"),
         "team_most_draws": _top(team_list, "draws"),
-        "ref_most_yellows": _top(ref_list, "yellows"),
-        "ref_most_reds": _top(ref_list, "reds"),
-        "ref_most_penalties": _top(ref_list, "penalties"),
-        "ref_least_penalties": _top(ref_list, "penalties", reverse=False),
+        "ref_most_yellows": _top(ref_list, "yellows", by_rate=True),
+        "ref_most_reds": _top(ref_list, "reds", by_rate=True),
+        "ref_most_penalties": _top(ref_list, "penalties", by_rate=True),
+        "ref_least_penalties": _top(ref_list, "penalties", reverse=False, by_rate=True),
     }
 
     return {"success": True, "records": records}

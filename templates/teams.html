@@ -725,19 +725,23 @@
                     html += recordSection('🟨 Più cartellini', rec.team_most_yellows, 'gialli');
                     html += recordSection('🟥 Più rossi', rec.team_most_reds, 'rossi');
                     html += recordSection('🎴 Più cartellini totali', rec.team_most_cards, 'cart.');
-                    html += recordSection('⚽ Più rigori a favore', rec.team_most_penalties_for, 'rigori');
-                    html += recordSection('🛡 Meno rigori a favore', rec.team_least_penalties_for, 'rigori');
+                    html += recordSection('⚽ Più rigori segnati', rec.team_most_penalties_for, 'rigori');
+                    html += recordSection('🛡 Meno rigori segnati', rec.team_least_penalties_for, 'rigori');
                     html += recordSection('🌅 Più gol nel 1° tempo', rec.team_most_goals_1st, 'gol 1°T');
                     html += recordSection('🌙 Più gol nel 2° tempo', rec.team_most_goals_2nd, 'gol 2°T');
                     html += recordSection('🤝 Più pareggi', rec.team_most_draws, 'pareggi');
 
                     // Referee records
-                    html += recordSection('👨‍⚖️ Arbitro: più gialli', rec.ref_most_yellows, 'gialli');
-                    html += recordSection('👨‍⚖️ Arbitro: più rossi', rec.ref_most_reds, 'rossi');
-                    html += recordSection('👨‍⚖️ Arbitro: più rigori', rec.ref_most_penalties, 'rigori');
-                    html += recordSection('👨‍⚖️ Arbitro: meno rigori', rec.ref_least_penalties, 'rigori');
+                    html += recordSection('👨‍⚖️ Arbitro: più gialli a partita', rec.ref_most_yellows, 'gialli', true);
+                    html += recordSection('👨‍⚖️ Arbitro: più rossi a partita', rec.ref_most_reds, 'rossi', true);
+                    html += recordSection('👨‍⚖️ Arbitro: più rigori segnati a partita', rec.ref_most_penalties, 'rigori', true);
+                    html += recordSection('👨‍⚖️ Arbitro: meno rigori segnati a partita', rec.ref_least_penalties, 'rigori', true);
 
                     html += '</div>';
+                    html += '<p style="color:#64748b;font-size:0.75rem;line-height:1.5;margin-top:12px;">Stagione in corso. Squadre in ordine di totale e,'
+                         + ' a parità, di media a partita (non tutte hanno giocato le stesse partite); arbitri in ordine di media a partita'
+                         + ' (almeno 5 partite dirette). I rigori sono quelli segnati: i dati non registrano i rigori sbagliati o parati.'
+                         + ' Rossi = rossi diretti e doppie ammonizioni.</p>';
                     body.innerHTML = html;
                 })
                 .catch(err => {
@@ -745,18 +749,26 @@
                 });
         }
 
-        function recordSection(title, items, unit) {
+        function recordSection(title, items, unit, byRate) {
             if (!items || items.length === 0) return '';
+            var num = function(v) { return String(v).replace('.', ','); };
             var html = '<div class="record-card">';
             html += '<div class="record-title">' + title + '</div>';
             items.forEach(function(item, i) {
-                var medal = i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉';
+                var rank = item.rank || (i + 1);
+                var medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉';
                 html += '<div class="record-row">';
                 html += '<span class="record-medal">' + medal + '</span>';
                 html += '<span class="record-name">' + item.name + '</span>';
-                html += '<span class="record-val"><b>' + item.value + '</b> ' + unit + ' <small>(' + item.per_game + '/g)</small></span>';
+                if (byRate) {
+                    html += '<span class="record-val"><b>' + num(item.per_game) + '</b> a partita <small>(' + item.value + ' in ' + item.matches + ')</small></span>';
+                } else {
+                    html += '<span class="record-val"><b>' + item.value + '</b> ' + unit + ' <small>(' + num(item.per_game) + '/g in ' + item.matches + ')</small></span>';
+                }
                 html += '</div>';
             });
+            var more = items[items.length - 1].tied_more;
+            if (more) html += '<div style="color:#94a3b8;font-size:0.72rem;padding-top:4px;">+ altre ' + more + ' a pari merito</div>';
             html += '</div>';
             return html;
         }
