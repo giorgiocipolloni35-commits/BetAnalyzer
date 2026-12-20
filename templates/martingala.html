@@ -5,7 +5,8 @@
 <section class="rigori-page">
     <div class="rigori-header">
         <h1 class="rigori-title">🎯 Martingala Pareggi</h1>
-        <p class="rigori-desc">Squadre in astinenza da pareggio: chi giocare e quando il prossimo X è statisticamente vicino.</p>
+        <p class="rigori-desc">Pareggi di ogni squadra, tendenza calcolata sulle stagioni passate e probabilità di pareggio delle prossime partite.
+            Le partite senza pareggio sono solo un dato: su 25 anni non rendono il pareggio più probabile.</p>
     </div>
 
     <!-- Squadre pareggione: storico dal 2000 + stagione in corso -->
@@ -79,10 +80,11 @@
         </div>
         <div class="ref-filter-group">
             <select id="mg-filter-status" class="ref-filter-select">
-                <option value="">🎯 Tutti gli status</option>
-                <option value="overdue">🔥 Solo Overdue</option>
-                <option value="late">⚠️ Solo In Ritardo</option>
-                <option value="normal">✅ Solo Nella Media</option>
+                <option value="">🎯 Tutte le tendenze</option>
+                <option value="high">🤝 Solo pareggione</option>
+                <option value="normal">⚪ Solo nella media</option>
+                <option value="low">⚡ Solo pochi pareggi</option>
+                <option value="nodata">❔ Senza storico</option>
             </select>
         </div>
         <div class="ref-filter-group">
@@ -95,8 +97,8 @@
         </div>
         <div class="ref-filter-group">
             <select id="mg-filter-sort" class="ref-filter-select">
-                <option value="opportunity">🎯 Ordina: Opportunità ↓</option>
-                <option value="drought">🏜️ Astinenza ↓</option>
+                <option value="trend">🎯 Ordina: Tendenza ↓</option>
+                <option value="drought">Partite senza X ↓</option>
                 <option value="draw_pct">📊 Draw% ↓</option>
                 <option value="draws">🤝 Pareggi ↓</option>
                 <option value="position">📋 Classifica ↑</option>
@@ -122,12 +124,12 @@
                             <th title="Partite giocate">PG</th>
                             <th title="Pareggi totali">X</th>
                             <th title="Percentuale pareggi">X%</th>
-                            <th title="Giornate consecutive senza pareggio">Astinenza</th>
+                            <th title="Partite consecutive senza pareggio. Solo un dato: non rende il pareggio più probabile">Senza X</th>
                             <th title="Media giornate tra un pareggio e l'altro">Media</th>
                             <th title="Striscia massima senza pareggio">Max</th>
                             <th title="X% vs Alta / Media / Bassa classifica">vs A/M/B</th>
                             <th title="Ultime 10 partite">Forma</th>
-                            <th title="Punteggio opportunità (draw% + pressione astinenza + zona)">Score</th>
+                            <th title="Pareggi attesi da qui in avanti, calcolati sulle ultime 5 stagioni nel campionato (la stagione in corso non conta)">Tendenza</th>
                             <th>Status</th>
                         </tr>
                     </thead>
@@ -228,9 +230,10 @@
     font-weight: 700;
     letter-spacing: 0.5px;
 }
-.mg-status-overdue { background: #ef4444; color: #fff; animation: mg-pulse 1.5s infinite; }
-.mg-status-late { background: #f59e0b; color: #000; }
+.mg-status-high { background: #fbbf24; color: #000; }
+.mg-status-low { background: #1e3a5f; color: #93c5fd; }
 .mg-status-normal { background: #334155; color: #94a3b8; }
+.mg-status-nodata { background: transparent; color: #64748b; border: 1px solid #334155; }
 
 @keyframes mg-pulse {
     0%, 100% { opacity: 1; }
@@ -452,8 +455,8 @@
     margin-bottom: 10px;
     border-left: 4px solid #334155;
 }
-.mg-card-overdue { border-left-color: #ef4444; }
-.mg-card-late { border-left-color: #f59e0b; }
+.mg-card-high { border-left-color: #fbbf24; }
+.mg-card-low { border-left-color: #1e3a5f; }
 .mg-card-normal { border-left-color: #334155; }
 
 .mg-card-header {
@@ -654,8 +657,8 @@
     }
 
     function renderSummary(data) {
-        var overdue = data.data.filter(function(t) { return t.status === 'overdue'; }).length;
-        var late = data.data.filter(function(t) { return t.status === 'late'; }).length;
+        var high = data.data.filter(function(t) { return t.status === 'high'; }).length;
+        var low = data.data.filter(function(t) { return t.status === 'low'; }).length;
         avgEl.style.display = 'block';
         avgEl.className = 'mg-summary-wrap';
 
@@ -663,9 +666,8 @@
         var html = '<div class="mg-summary">' +
             '<span class="mg-summary-item"><strong>' + data.league + '</strong></span>' +
             '<span class="mg-summary-item">Draw%: <strong>' + data.league_draw_pct + '%</strong></span>' +
-            '<span class="mg-summary-item">Astinenza media: <strong>' + data.avg_drought + '</strong></span>' +
-            '<span class="mg-summary-item">🔥 Overdue: <span class="mg-hot">' + overdue + '</span></span>' +
-            '<span class="mg-summary-item">⚠️ In Ritardo: <span class="mg-warn">' + late + '</span></span>' +
+            '<span class="mg-summary-item">🤝 Pareggione: <strong>' + high + '</strong></span>' +
+            '<span class="mg-summary-item">⚡ Pochi pareggi: <strong>' + low + '</strong></span>' +
             '<span class="mg-summary-item">Squadre: <strong>' + data.teams_count + '</strong></span>' +
             '</div>';
 
@@ -704,36 +706,37 @@
             return;
         }
         hotEl.style.display = 'block';
+        var num = function(v) { return String(v).replace('.', ','); };
         var html = '<div class="mg-hot-section">' +
-            '<div class="mg-hot-title">🔥 Hot Matchups — Prossime partite con alto potenziale X</div>' +
+            '<div class="mg-hot-title">🎯 Prossime partite: probabilità di pareggio</div>' +
+            '<div style="font-size:0.75rem;color:#94a3b8;margin:-4px 0 10px;">Dalle quote dei bookmaker quando ci sono (sono il dato più preciso),'
+            + ' altrimenti stima da media del campionato, tendenza delle due squadre e distanza in classifica. Quota giusta = 100 diviso la probabilità:'
+            + ' conviene solo se la tua quota del pareggio è più alta.</div>' +
             '<div class="mg-hot-grid">';
-
         matchups.forEach(function(m) {
-            var cardClass = m.combined_score >= 50 ? 'mg-hot-fire' : 'mg-hot-warm';
-            var hStatus = m.home_status === 'overdue' ? '🔥' : (m.home_status === 'late' ? '⚠️' : '');
-            var aStatus = m.away_status === 'overdue' ? '🔥' : (m.away_status === 'late' ? '⚠️' : '');
-
+            var cardClass = m.p_draw >= m.league_pct + 2 ? 'mg-hot-fire' : 'mg-hot-warm';
+            var tr = function(v) { return v == null ? '–' : num(v) + '%'; };
             html += '<div class="mg-hot-card ' + cardClass + '">' +
-                '<div class="mg-hot-combo">' + m.combined_score + '</div>' +
+                '<div class="mg-hot-combo">' + num(m.p_draw) + '%</div>' +
                 '<div class="mg-hot-card-teams">' +
                     '<div class="mg-hot-team">' +
                         '<div class="mg-hot-team-name">' + (m.home_flag || '') + ' ' + m.home + '</div>' +
-                        '<div class="mg-hot-team-info">' + m.home_pos + '° | X%: ' + m.home_draw_pct + '% | DR: ' + m.home_drought + ' ' + hStatus + '</div>' +
+                        '<div class="mg-hot-team-info">' + m.home_pos + '° · tendenza ' + tr(m.home_trend) + ' · quest\'anno ' + tr(m.home_draw_pct) + '</div>' +
                     '</div>' +
                     '<div class="mg-hot-vs">vs</div>' +
                     '<div class="mg-hot-team">' +
                         '<div class="mg-hot-team-name">' + m.away + '</div>' +
-                        '<div class="mg-hot-team-info">' + m.away_pos + '° | X%: ' + m.away_draw_pct + '% | DR: ' + m.away_drought + ' ' + aStatus + '</div>' +
+                        '<div class="mg-hot-team-info">' + m.away_pos + '° · tendenza ' + tr(m.away_trend) + ' · quest\'anno ' + tr(m.away_draw_pct) + '</div>' +
                     '</div>' +
                 '</div>' +
                 '<div class="mg-hot-stats">' +
-                    '<span>Score: <span class="mg-hot-stat-val">' + m.home_opp + '</span> / <span class="mg-hot-stat-val">' + m.away_opp + '</span></span>' +
-                    '<span>Tipo: <span class="mg-hot-stat-val">' + m.matchup_type + '</span></span>' +
-                    '<span>' + (m.date ? m.date.substring(0, 16) : '') + '</span>' +
+                    '<span>Quota giusta: <span class="mg-hot-stat-val">' + num(m.fair_odds.toFixed(2)) + '</span></span>' +
+                    (m.best_draw_odds ? '<span>Miglior quota X: <span class="mg-hot-stat-val"' + (m.best_draw_odds > m.fair_odds ? ' style="color:#4ade80"' : '') + '>' + num(m.best_draw_odds.toFixed(2)) + '</span></span>' : '') +
+                    '<span>' + (m.source === 'quote' ? 'dalle quote' : 'stima') + ' · media ' + num(m.league_pct) + '%</span>' +
+                    (m.date ? '<span>' + new Date(m.date).toLocaleString('it-IT', {weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) + '</span>' : '') +
                 '</div>' +
-                '</div>';
+            '</div>';
         });
-
         html += '</div></div>';
         hotEl.innerHTML = html;
     }
@@ -769,7 +772,7 @@
             if (sortQ === 'draws') return b.draws - a.draws;
             if (sortQ === 'team') return a.team.localeCompare(b.team);
             if (sortQ === 'position') return a.position - b.position;
-            return b.opportunity - a.opportunity; // default
+            return (b.trend_pct == null ? -1 : b.trend_pct) - (a.trend_pct == null ? -1 : a.trend_pct); // default
         });
 
         filterCount.textContent = filtered.length + ' / ' + allData.length + ' squadre';
@@ -780,7 +783,7 @@
     function renderTable(teams) {
         var html = '';
         teams.forEach(function(t, i) {
-            var drClass = t.status === 'overdue' ? 'mg-drought-overdue' : (t.status === 'late' ? 'mg-drought-late' : 'mg-drought-normal');
+            var drClass = '';
             var stClass = 'mg-status-' + t.status;
             var dpClass = t.draw_pct >= 30 ? 'mg-draw-pct-high' : (t.draw_pct >= 20 ? 'mg-draw-pct-mid' : 'mg-draw-pct-low');
             var drawPctShow = t.draw_pct;
@@ -821,7 +824,7 @@
                 '<td>' + t.max_drought + '</td>' +
                 '<td>' + vsHtml + '</td>' +
                 '<td>' + formHtml + '</td>' +
-                '<td><div class="mg-opp-score" style="color:' + (t.opportunity >= 70 ? '#ef4444' : (t.opportunity >= 50 ? '#f59e0b' : '#94a3b8')) + '">' + t.opportunity + '</div></td>' +
+                '<td><div class="mg-opp-score" style="color:' + (t.status === 'high' ? '#fbbf24' : (t.status === 'low' ? '#64748b' : '#94a3b8')) + '" title="Ultime 5 stagioni: ' + (t.five_pct == null ? '–' : t.five_pct + '%') + ' · dal 2000: ' + (t.all_pct == null ? '–' : t.all_pct + '%') + ' · media del campionato ' + (t.league_hist_pct == null ? '–' : t.league_hist_pct + '%') + '">' + (t.trend_pct == null ? '–' : t.trend_pct + '%') + '</div></td>' +
                 '<td><span class="mg-status-badge ' + stClass + '">' + t.status_label + '</span></td>' +
                 '</tr>';
         });
@@ -832,7 +835,7 @@
         var html = '';
         teams.forEach(function(t) {
             var cardClass = 'mg-card mg-card-' + t.status;
-            var drClass = t.status === 'overdue' ? 'mg-drought-overdue' : (t.status === 'late' ? 'mg-drought-late' : 'mg-drought-normal');
+            var drClass = '';
             var stClass = 'mg-status-' + t.status;
             var drawPctShow = t.draw_pct;
 
@@ -866,12 +869,12 @@
                     '<span class="mg-status-badge ' + stClass + '">' + t.status_label + '</span>' +
                 '</div>' +
                 '<div class="mg-card-stats">' +
-                    '<div class="mg-card-stat"><div class="mg-card-stat-val ' + drClass + '">' + t.drought + '</div><div class="mg-card-stat-lbl">Astinenza</div></div>' +
+                    '<div class="mg-card-stat"><div class="mg-card-stat-val" style="color:#fbbf24">' + (t.trend_pct == null ? '–' : t.trend_pct + '%') + '</div><div class="mg-card-stat-lbl">Tendenza</div></div>' +
                     '<div class="mg-card-stat"><div class="mg-card-stat-val">' + drawPctShow + '%</div><div class="mg-card-stat-lbl">Draw%</div></div>' +
                     '<div class="mg-card-stat"><div class="mg-card-stat-val">' + t.draws + '/' + t.matches + '</div><div class="mg-card-stat-lbl">Pareggi</div></div>' +
                 '</div>' +
                 '<div class="mg-card-stats">' +
-                    '<div class="mg-card-stat"><div class="mg-card-stat-val">' + t.avg_between + '</div><div class="mg-card-stat-lbl">Media tra X</div></div>' +
+                    '<div class="mg-card-stat"><div class="mg-card-stat-val">' + t.drought + '</div><div class="mg-card-stat-lbl">Senza X (solo dato)</div></div>' +
                     '<div class="mg-card-stat"><div class="mg-card-stat-val">' + t.max_drought + '</div><div class="mg-card-stat-lbl">Max senza X</div></div>' +
                     '<div class="mg-card-stat"><div class="mg-card-stat-val">' + t.draw_pct_home + '% / ' + t.draw_pct_away + '%</div><div class="mg-card-stat-lbl">Casa / Trasf</div></div>' +
                 '</div>' +

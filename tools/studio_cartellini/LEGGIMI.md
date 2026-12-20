@@ -20,6 +20,7 @@ pesi di `logic/card_totals.py`. Si avviano dalla cartella del progetto. I dati (
 | — | `tm_contro_squadra.py gialli` / `gol` | Il giocatore ci ricasca contro la stessa squadra? |
 | — | `tm_arbitro_multiple.py` | Quanto pesare l'arbitro; multiple di giocatori della stessa partita |
 | — | `fd_pareggi.py` | Le squadre che pareggiano tanto continuano? (andata→ritorno 0,00; ultime 5 stagioni 49%) |
+| — | `fd_pareggi_partita.py` | Cosa prevede il pareggio di una partita: quote, tendenza, classifica; l'astinenza no |
 | — | `fd_pareggi_tabella.py` | **Ogni estate**: rifà `logic/pareggi_storico.json` per la pagina Martingala |
 | — | `tm_arbitri.py` | **Ogni estate**: rifà `logic/arbitri_storico.json` (storico lungo degli arbitri usato dal sito) |
 

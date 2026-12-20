@@ -1,15 +1,16 @@
 """
-Martingala Pareggi — Draw streak analyzer.
+Martingala Pareggi — pareggi di ogni squadra e probabilità di pareggio delle prossime partite.
 
-For each team in a league, computes:
-- Draw rate (overall, home, away)
-- Current draw drought (consecutive matchdays without a draw)
-- Average matchdays between draws
-- Max drought this season
-- Recent form (last 10 results)
-- Opportunity score (draw% + drought pressure + matchup context)
-- Table position & zone (TOP/MID/LOW)
-- Draw% by matchup type (TOP vs TOP, MID vs MID, etc.)
+Per ogni squadra: pareggi (totali, casa, trasferta), forma, classifica, partite senza pareggio
+(solo informazione) e la TENDENZA, cioè i pareggi attesi da qui in avanti calcolati sulle stagioni
+passate (logic/draws_history.py).
+
+Cosa dicono 25 anni di partite (tools/studio_cartellini/fd_pareggi*.py):
+- l'"astinenza" non rende il pareggio più probabile: con 15+ partite senza X sommate tra le due
+  squadre i pareggi sono il 21,8% contro una media del 25,1% (chi non pareggia vince o perde netto);
+- i pareggi dell'andata non dicono niente sul ritorno;
+- per una partita contano le quote dei bookmaker (di gran lunga) e, senza quote, la tendenza delle
+  due squadre e quanto sono vicine in classifica.
 """
 
 import json
@@ -18,6 +19,14 @@ import logging
 from collections import defaultdict
 
 from scraper.standings import load_standings
+from logic.draws_history import team_row, league_avg as league_hist_avg
+
+# Campionati con lo storico dei pareggi (logic/pareggi_storico.json)
+HISTORY_CODES = {"SA", "PL", "PD", "BL1", "FL1", "DED", "PPL", "ELC"}
+# Probabilità di pareggio senza quote: media del campionato + tendenze delle due squadre - squadre
+# lontane in classifica. Pesi imparati 1999-2014, provati 2015-2026 (28.958 partite):
+# +0,45% contro la sola media; le quote dei bookmaker fanno +1,56% e quando ci sono si usano quelle.
+W_TREND, W_GAP = 0.72, 0.02
 
 logger = logging.getLogger(__name__)
 
@@ -224,19 +233,18 @@ def analyze_martingala(league_key: str) -> dict:
             if zs["total"] >= 3:
                 draw_pct_vs[z] = round(zs["draws"] / zs["total"] * 100, 1)
 
-        # ── Status ──
-        if draws_total == 0:
-            status = "overdue"
-            status_label = "MAI PAREGGIATO"
-        elif current_drought >= avg_between * 2:
-            status = "overdue"
-            status_label = "OVERDUE"
-        elif current_drought >= avg_between:
-            status = "late"
-            status_label = "IN RITARDO"
+        # ── Tendenza: stagioni passate in questo campionato (la stagione in corso non conta) ──
+        hist = team_row(code, team_name, draws_total, total) if code in HISTORY_CODES else None
+        trend = hist["trend_pct"] if hist and hist.get("history_name") else None
+        league_hist = hist["league_pct"] if hist else None
+        if trend is None:
+            status, status_label = "nodata", "SENZA STORICO"
+        elif trend >= league_hist + 1.5:
+            status, status_label = "high", "PAREGGIONA"
+        elif trend <= league_hist - 1.5:
+            status, status_label = "low", "POCHI PAREGGI"
         else:
-            status = "normal"
-            status_label = "NELLA MEDIA"
+            status, status_label = "normal", "NELLA MEDIA"
 
         # ── Recent form (last 10) ──
         recent = matches[-10:]
@@ -254,25 +262,7 @@ def analyze_martingala(league_key: str) -> dict:
                 "opponent_zone": _zone(opp_pos, total_teams_in_league),
             })
 
-        # ── Opportunity score ──
-        # Base: draw_rate contributes 0-50
-        # Drought pressure: (current_drought / avg_between) * 25
-        # Zone bonus: MID gets +5, LOW gets +3 (they draw more)
-        # Malus: TOP gets -5 (they draw less)
-        if avg_between > 0 and draws_total > 0:
-            drought_pressure = (current_drought / avg_between) * 25
-        else:
-            drought_pressure = current_drought * 5
-
-        zone_bonus = 0
-        if zone == "MID":
-            zone_bonus = 5
-        elif zone == "LOW":
-            zone_bonus = 3
-        elif zone == "TOP":
-            zone_bonus = -5
-
-        opportunity = min(100, max(0, round(draw_pct + drought_pressure + zone_bonus)))
+        points = sum(3 if m["result"] == "W" else 1 if m["result"] == "D" else 0 for m in matches)
 
         # Draw scores distribution
         draw_scores = defaultdict(int)
@@ -281,6 +271,8 @@ def analyze_martingala(league_key: str) -> dict:
                 draw_scores[m["score_str"]] += 1
 
         entry = {
+            "league_code": code,
+            "league_now_pct": None,
             "team_id": team_id,
             "team": team_name,
             "position": position,
@@ -300,7 +292,13 @@ def analyze_martingala(league_key: str) -> dict:
             "max_drought": max_drought,
             "status": status,
             "status_label": status_label,
-            "opportunity": opportunity,
+            "trend_pct": trend,
+            "league_hist_pct": league_hist,
+            "trend_dev": round((trend - league_hist) / 100, 4) if trend is not None else 0.0,
+            "five_pct": hist["five_pct"] if hist else None,
+            "last_pct": hist["last_pct"] if hist else None,
+            "all_pct": hist["all_pct"] if hist else None,
+            "ppg": round(points / total, 3),
             "form": form,
             "draw_scores": dict(sorted(draw_scores.items(),
                                        key=lambda x: x[1], reverse=True)),
@@ -311,8 +309,8 @@ def analyze_martingala(league_key: str) -> dict:
         }
         result.append(entry)
 
-    # Sort by opportunity score descending
-    result.sort(key=lambda x: x["opportunity"], reverse=True)
+    # Dalla tendenza più alta; senza storico in fondo, per pareggi di quest'anno
+    result.sort(key=lambda x: (x["trend_pct"] is None, -(x["trend_pct"] or 0), -x["draw_pct"]))
 
     # League averages
     total_matches = sum(t["matches"] for t in result)
@@ -320,8 +318,8 @@ def analyze_martingala(league_key: str) -> dict:
     league_draw_pct = round(total_draws_all / max(total_matches, 1) * 100, 1)
     avg_drought = round(sum(t["drought"] for t in result) / max(len(result), 1), 1)
 
-    # ── Hot matchups: upcoming matches where both teams have high opportunity ──
-    hot_matchups = _find_hot_matchups(result)
+    # ── Prossime partite, dalla più probabile per il pareggio ──
+    hot_matchups = _find_hot_matchups(result, league_hist_avg(code))
 
     return {
         "success": True,
@@ -371,8 +369,7 @@ def _analyze_all_leagues() -> dict:
     if not all_data:
         return {"success": False, "error": "Dati non disponibili al momento, riprova tra un minuto."}
 
-    # Sort all by opportunity
-    all_data.sort(key=lambda x: x["opportunity"], reverse=True)
+    all_data.sort(key=lambda x: (x["trend_pct"] is None, -(x["trend_pct"] or 0), -x["draw_pct"]))
 
     total_matches = sum(t["matches"] for t in all_data)
     total_draws = sum(t["draws"] for t in all_data)
@@ -387,7 +384,7 @@ def _analyze_all_leagues() -> dict:
         "league_draw_pct": league_draw_pct,
         "avg_drought": avg_drought,
         "matchup_draw_pct": {},
-        "hot_matchups": _find_hot_matchups(all_data),
+        "hot_matchups": _find_hot_matchups(all_data, None),
         "leagues_loaded": leagues_loaded,
         "missing": missing,
         "data": all_data,
@@ -481,81 +478,55 @@ def _fuzzy_match_name(sm_name: str, fd_name: str) -> bool:
     return False
 
 
-def _find_hot_matchups(teams_data: list) -> list:
-    """Find upcoming matches where both teams have elevated opportunity scores."""
+def _draw_prob_from_odds(odds_list):
+    """Probabilità del pareggio dalle quote 1X2 (media dei bookmaker, tolto il margine)."""
+    ps = []
+    for o in odds_list or []:
+        h, d, a = o.get("home"), o.get("draw"), o.get("away")
+        if h and d and a and min(h, d, a) > 1:
+            s = 1 / h + 1 / d + 1 / a
+            ps.append(((1 / d) / s, d))
+    if not ps:
+        return None, None
+    return sum(p for p, _ in ps) / len(ps), max(d for _, d in ps)
+
+
+def _find_hot_matchups(teams_data: list, league_avg_hint=None) -> list:
+    """Prossime partite (14 giorni) dalla più probabile alla meno probabile per il pareggio."""
     upcoming = _load_upcoming_matches()
     if not upcoming:
         return []
-
-    # Build name → team data lookup
-    team_lookup = {}
-    for t in teams_data:
-        team_lookup[t["team"]] = t
-
-    hot = []
-    for match in upcoming:
-        home_sm = match.get("home_team", "")
-        away_sm = match.get("away_team", "")
-        date = match.get("commence_time", "")
-
-        # Find matching teams in our data
-        home_data = None
-        away_data = None
-        for fd_name, t in team_lookup.items():
-            if not home_data and _fuzzy_match_name(home_sm, fd_name):
-                home_data = t
-            if not away_data and _fuzzy_match_name(away_sm, fd_name):
-                away_data = t
-            if home_data and away_data:
-                break
-
-        if not home_data or not away_data:
+    out, seen = [], set()
+    for match in sorted(upcoming, key=lambda m: m.get("commence_time", "")):
+        home_name, away_name = match.get("home_team", ""), match.get("away_team", "")
+        home = next((t for t in teams_data if _fuzzy_match_name(home_name, t["team"])), None)
+        away = next((t for t in teams_data if _fuzzy_match_name(away_name, t["team"])), None)
+        if not home or not away or home is away or home.get("league_code") != away.get("league_code"):
             continue
-
-        # Combined score = average of both opportunities
-        combined = round((home_data["opportunity"] + away_data["opportunity"]) / 2)
-
-        # Both must have at least some signal (opportunity > 30)
-        if home_data["opportunity"] < 30 and away_data["opportunity"] < 30:
+        pair = (home["team"], away["team"])
+        if pair in seen:
             continue
-
-        # Matchup zone
-        hz = home_data["zone"]
-        az = away_data["zone"]
-        matchup_key = " vs ".join(sorted([hz, az]))
-
-        hot.append({
-            "home": home_data["team"],
-            "away": away_data["team"],
-            "home_flag": home_data.get("league_flag", ""),
-            "date": date,
-            "combined_score": combined,
-            "home_opp": home_data["opportunity"],
-            "away_opp": away_data["opportunity"],
-            "home_drought": home_data["drought"],
-            "away_drought": away_data["drought"],
-            "home_draw_pct": home_data["draw_pct"],
-            "away_draw_pct": away_data["draw_pct"],
-            "home_status": home_data["status"],
-            "away_status": away_data["status"],
-            "home_pos": home_data["position"],
-            "away_pos": away_data["position"],
-            "home_zone": hz,
-            "away_zone": az,
-            "matchup_type": matchup_key,
+        seen.add(pair)
+        code = home.get("league_code")
+        L = league_hist_avg(code) if code in HISTORY_CODES else None
+        if L is None:
+            L = league_avg_hint or 0.25
+        p_odds, best_draw = _draw_prob_from_odds(match.get("odds"))
+        p_model = L + W_TREND * (home["trend_dev"] + away["trend_dev"]) - W_GAP * abs(home["ppg"] - away["ppg"])
+        p_model = min(max(p_model, 0.10), 0.45)
+        p = p_odds if p_odds else p_model
+        out.append({
+            "home": home["team"], "away": away["team"],
+            "home_flag": home.get("league_flag", ""), "league": home.get("league_name", ""),
+            "date": match.get("commence_time", ""),
+            "p_draw": round(100 * p, 1), "fair_odds": round(1 / p, 2),
+            "source": "quote" if p_odds else "stima",
+            "p_model": round(100 * p_model, 1),
+            "best_draw_odds": best_draw,
+            "league_pct": round(100 * L, 1),
+            "home_trend": home["trend_pct"], "away_trend": away["trend_pct"],
+            "home_draw_pct": home["draw_pct"], "away_draw_pct": away["draw_pct"],
+            "home_pos": home["position"], "away_pos": away["position"],
         })
-
-    # Deduplica: solo la prossima partita per ogni coppia di squadre
-    seen_pairs = set()
-    unique_hot = []
-    # Ordina per data (prima le più vicine) poi prendi solo la prima per coppia
-    hot.sort(key=lambda x: x.get("date", ""))
-    for h in hot:
-        pair = tuple(sorted([h["home"], h["away"]]))
-        if pair not in seen_pairs:
-            seen_pairs.add(pair)
-            unique_hot.append(h)
-
-    # Sort by combined score descending
-    unique_hot.sort(key=lambda x: x["combined_score"], reverse=True)
-    return unique_hot
+    out.sort(key=lambda x: -x["p_draw"])
+    return out[:12]

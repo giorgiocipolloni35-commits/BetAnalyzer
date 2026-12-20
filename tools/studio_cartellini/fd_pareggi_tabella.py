@@ -1,4 +1,4 @@
-"""Pareggi di ogni squadra, stagione per stagione, nei 5 grandi campionati (football-data.co.uk, dal
+"""Pareggi di ogni squadra, stagione per stagione, nei 5 grandi campionati, Eredivisie, Portogallo e Championship (football-data.co.uk, dal
 2000-01) per la pagina Martingala: logic/pareggi_storico.json. La stagione in corso la aggiunge il
 sito dalla sua cache. Da rifare ogni estate dopo scarica.py.
 Uso, dalla cartella del progetto: venv/bin/python tools/studio_cartellini/fd_pareggi_tabella.py [--nomi]"""
@@ -9,7 +9,7 @@ from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fd_load import CSV_DIR
 
-DIVS = {"E0": "PL", "I1": "SA", "SP1": "PD", "D1": "BL1", "F1": "FL1"}
+DIVS = {"E0": "PL", "I1": "SA", "SP1": "PD", "D1": "BL1", "F1": "FL1", "N1": "DED", "P1": "PPL", "E1": "ELC"}
 today = date.today()
 current = today.year if today.month >= 7 else today.year - 1  # anno d'inizio della stagione in corso
 
