@@ -15,6 +15,9 @@ pesi di `logic/card_totals.py`. Si avviano dalla cartella del progetto. I dati (
 | 7 | `fd_total2.py` | Modello dei gialli totali: prove fattore per fattore, Over 2,5-5,5 |
 | 8 | `fd_final.py` | Pesi `W` e taratura `CAL` finali da copiare in `logic/card_totals.py` |
 | — | `formations.py` | Modulo contro modulo (solo stagione 2025-26, dalla cache di Sofascore e `data/tm_positions.json`) |
+| — | `tm_load.py` | Scarica l'archivio pubblico Transfermarkt (2012-oggi) in `data/transfermarkt`, circa 220 MB |
+| — | `tm_moduli.py` | Modulo contro modulo su 14 stagioni |
+| — | `tm_contro_squadra.py gialli` / `gol` | Il giocatore ci ricasca contro la stessa squadra? |
 
 Esempio:
 
@@ -22,4 +25,4 @@ Esempio:
     venv/bin/python tools/studio_cartellini/fd_study.py
     venv/bin/python tools/studio_cartellini/fd_report.py
 
-Da rifare a fine stagione 2026-27: con due stagioni di moduli `formations.py` diventa affidabile.
+`formations.py` è superato da `tm_moduli.py` (14 stagioni invece di una).

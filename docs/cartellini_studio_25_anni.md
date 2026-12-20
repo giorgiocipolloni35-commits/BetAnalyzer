@@ -27,8 +27,17 @@ campionato, arbitro dove c'è). Poi si guarda dove i gialli veri si scostano dal
 
 ## Cosa NON conta (nonostante si creda)
 
-- **Modulo contro modulo**: difesa a 3 o a 4, una o due punte, con o senza ali: tutto entro ±4%,
-  cioè rumore (5.832 squadre-partita, 2025-26).
+- **Modulo contro modulo**: rifatto su 14 stagioni (2012-2025, 7 campionati, 61.382 squadre-partita,
+  modulo iniziale da Transfermarkt). Famiglie (difesa a 3/4/5, 1/2/3 punte): tutte tra 0,96 e 1,04;
+  atteggiamento (difensivo/offensivo) tra 0,97 e 1,01; moduli esatti tra 0,91 e 1,12 ma con poche
+  partite per coppia. Prova di previsione (imparato 2013-2019, provato 2020-2025): aggiungere il
+  modulo **peggiora** le previsioni (−0,02% famiglie, −0,05% moduli esatti). Lo stile di gioco è già
+  nei gialli che una squadra prende e fa prendere di solito. (`tools/studio_cartellini/tm_moduli.py`)
+- **Giocatore contro una squadra precisa** ("ha già preso 2 gialli contro il Como", "ha già segnato
+  2 gol al Milan"): 786.000 presenze, 2013-2025. Chi l'ha già fatto 2+ volte contro quella squadra
+  ci ricasca il 7% (gialli) e il 10% (gol) più dell'atteso, ma quasi tutto perché è un giocatore che
+  supera l'atteso contro tutte. Tolto questo, la squadra specifica aggiunge +0,01% (gialli) e
+  +0,03% (gol) alla previsione: rumore, non inserito. (`tools/studio_cartellini/tm_contro_squadra.py`)
 - **Precedente cattivo**: se l'ultima sfida tra le due è stata piena di gialli o di espulsioni,
   la prossima non ne ha di più (rapporto 0,99). Niente "vendetta".
 - **Lotta salvezza / posizioni vicine in classifica**: nessun effetto (0,97-0,98, come le altre).
@@ -57,4 +66,4 @@ giornate i gialli attesi passano da 990 a 889 contro 860 veri.
 
 - Chi prende il giallo resta in gran parte caso: anche i bookmaker ordinano bene solo il 60% delle
   coppie (50 = a caso).
-- L'arbitro è nei dati solo per Inghilterra e Scozia; i moduli solo per una stagione.
+- L'arbitro è nei dati di football-data solo per Inghilterra e Scozia.
