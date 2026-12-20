@@ -991,9 +991,14 @@ def list_players_with_stats(filters: dict, page: int = 1, per_page: int = 40):
             "clean_sheets": "COALESCE(CAST(json_extract(psc.stats_json, '$.clean_sheets') AS INTEGER), 0)",
             "goals_conceded": "COALESCE(CAST(json_extract(psc.stats_json, '$.goals_conceded') AS INTEGER), 0)",
             "clearances": "COALESCE(CAST(json_extract(psc.stats_json, '$.clearances') AS INTEGER), 0)",
-            "rating": "COALESCE(psc.rating, 0)"
+            # Voto "pesato" sulle presenze: un voto alto in poche partite conta meno di uno
+            # uguale in tante (ogni giocatore parte come se avesse 5 partite da 68, la media).
+            # In tabella resta il voto vero.
+            "rating": "CASE WHEN COALESCE(psc.rating, 0) > 0 THEN (psc.rating * COALESCE(CAST(json_extract(psc.stats_json, '$.appearances') AS INTEGER), 0) + 68 * 5) * 1.0 / (COALESCE(CAST(json_extract(psc.stats_json, '$.appearances') AS INTEGER), 0) + 5) ELSE 0 END"
         }
         order_by_sql = valid_sorts.get(sort_field, valid_sorts["goals"])
+        # a parità vince chi ha giocato di più
+        order_by_sql += " DESC, COALESCE(CAST(json_extract(psc.stats_json, '$.appearances') AS INTEGER), 0)"
         
         # Deduplicate: when both Sportmonks and Sofascore records exist for
         # the same player (same name + league), prefer Sofascore (player_id >= 90M)
