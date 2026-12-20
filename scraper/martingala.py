@@ -8,7 +8,7 @@ passate (logic/draws_history.py).
 Cosa dicono 25 anni di partite (tools/studio_cartellini/fd_pareggi*.py):
 - l'"astinenza" non rende il pareggio più probabile: con 15+ partite senza X sommate tra le due
   squadre i pareggi sono il 21,8% contro una media del 25,1% (chi non pareggia vince o perde netto);
-- i pareggi dell'andata non dicono niente sul ritorno;
+- i pareggi dell'andata dicono pochissimo sul ritorno (5% dello scarto, contro metà per le ultime 5 stagioni);
 - per una partita contano le quote dei bookmaker (di gran lunga) e, senza quote, la tendenza delle
   due squadre e quanto sono vicine in classifica.
 """
@@ -23,10 +23,11 @@ from logic.draws_history import team_row, league_avg as league_hist_avg
 
 # Campionati con lo storico dei pareggi (logic/pareggi_storico.json)
 HISTORY_CODES = {"SA", "PL", "PD", "BL1", "FL1", "DED", "PPL", "ELC"}
-# Probabilità di pareggio senza quote: media del campionato + tendenze delle due squadre - squadre
-# lontane in classifica. Pesi imparati 1999-2014, provati 2015-2026 (28.958 partite):
-# +0,45% contro la sola media; le quote dei bookmaker fanno +1,56% e quando ci sono si usano quelle.
-W_TREND, W_GAP = 0.72, 0.02
+# Probabilità di pareggio senza quote: media del campionato + tendenze delle due squadre (già pesate,
+# stagione in corso compresa) - squadre lontane in classifica. Pesi imparati 1999-2014, provati
+# 2015-2026 (28.958 partite): +0,46% contro la sola media; le quote dei bookmaker fanno +1,56% e
+# quando ci sono si usano quelle.
+W_TREND, W_GAP = 1.0, 0.02
 
 logger = logging.getLogger(__name__)
 
@@ -233,15 +234,15 @@ def analyze_martingala(league_key: str) -> dict:
             if zs["total"] >= 3:
                 draw_pct_vs[z] = round(zs["draws"] / zs["total"] * 100, 1)
 
-        # ── Tendenza: stagioni passate in questo campionato (la stagione in corso non conta) ──
+        # ── Tendenza: stagioni passate in questo campionato, più un 5% della stagione in corso ──
         hist = team_row(code, team_name, draws_total, total) if code in HISTORY_CODES else None
-        trend = hist["trend_pct"] if hist and hist.get("history_name") else None
+        trend = hist["trend_pct"] if hist else None
         league_hist = hist["league_pct"] if hist else None
-        if trend is None:
+        if trend is None or not hist.get("five_seasons"):
             status, status_label = "nodata", "SENZA STORICO"
-        elif trend >= league_hist + 1.5:
+        elif trend >= league_hist + 1.0:
             status, status_label = "high", "PAREGGIONA"
-        elif trend <= league_hist - 1.5:
+        elif trend <= league_hist - 1.0:
             status, status_label = "low", "POCHI PAREGGI"
         else:
             status, status_label = "normal", "NELLA MEDIA"

@@ -4,8 +4,8 @@ Cosa dicono 25 anni dei 5 grandi campionati (tools/studio_cartellini/fd_pareggi.
 - i pareggi dell'andata non dicono niente sul ritorno (correlazione 0,00 su 2.510 casi);
 - della stagione scorsa si ripete il 15% dello scarto dalla media, delle ultime 3 il 31%, delle
   ultime 5 il 49%.
-Per questo la "tendenza" usa solo le stagioni passate in Serie A / Premier / ecc. e non quella in
-corso, che si mostra ma non conta.
+Sulle singole partite (fd_pareggi_partita.py, imparato 1999-2014, provato 2015-2026) la tendenza
+pesa 0,60 e la stagione in corso il 5% dello scarto per squadra: conta, ma pochissimo.
 """
 import json, os, re, unicodedata
 from functools import lru_cache
@@ -13,6 +13,7 @@ from functools import lru_cache
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pareggi_storico.json")
 # quanto dello scarto dalla media si ripete, secondo quante stagioni passate ci sono (su 5)
 CARRY = {0: 0.0, 1: 0.15, 2: 0.23, 3: 0.31, 4: 0.40, 5: 0.49}
+W_HIST, W_NOW = 0.60, 0.05  # peso dello storico e della stagione in corso (dalla 5a partita)
 
 # Nomi del sito (football-data.org) -> nomi dello storico (football-data.co.uk), dove non basta
 # togliere FC, Calcio e simili
@@ -101,7 +102,9 @@ def team_row(code, site_name, draws_now, matches_now):
     five = [seasons[str(s)] for s in range(until - 4, until + 1) if str(s) in seasons] if until is not None else []
     d5, n5 = sum(x[0] for x in five), sum(x[1] for x in five)
     dall, nall = sum(x[0] for x in seasons.values()), sum(x[1] for x in seasons.values())
-    trend = L + CARRY[len(five)] * ((d5 / n5 - L) if n5 else 0.0)
+    trend = L + W_HIST * CARRY[len(five)] * ((d5 / n5 - L) if n5 else 0.0)
+    if matches_now >= 5:
+        trend += W_NOW * (draws_now / matches_now - L)
     return {
         "history_name": name,
         "now_draws": draws_now, "now_matches": matches_now, "now_pct": pct(draws_now, matches_now),

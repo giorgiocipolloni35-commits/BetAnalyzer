@@ -118,3 +118,11 @@ print("Astinenza sommata delle due squadre -> pareggi veri / media del campionat
 for k in ("0-2", "3-5", "6-9", "10-14", "15+"):
     n, d, e = acc[k]
     print(f"  {k:6s} partite {n:6d}  pareggi {100 * d / n:.1f}%  media {100 * e / n:.1f}%")
+
+# Tendenza e pareggi della stagione in corso insieme (per squadra: metà del peso sulla coppia)
+best = min((ll(TR, lambda r, bt=bt, bn=bn: r["L"] + bt * r["tend"] + bn * (r["now"] - r["L"]) + b_g * r["gap"]), bt, bn)
+           for bt in [x / 20 for x in range(0, 31)] for bn in [x / 50 for x in range(-5, 16)])
+_, bt, bn = best
+l3 = ll(TE, lambda r: r["L"] + bt * r["tend"] + bn * (r["now"] - r["L"]) + b_g * r["gap"])
+print(f"tendenza {bt:.2f} + stagione in corso {bn:.2f} + equilibrio: guadagno {100 * (base - l3) / base:+.3f}% "
+      f"(senza stagione in corso {100 * (base - l2) / base:+.3f}%); peso per squadra della stagione in corso {bn / 2:.2f}")
