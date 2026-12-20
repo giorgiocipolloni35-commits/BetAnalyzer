@@ -1,0 +1,25 @@
+# Studio dei cartellini su 25 anni
+
+Programmi usati per [docs/cartellini_studio_25_anni.md](../../docs/cartellini_studio_25_anni.md) e per i
+pesi di `logic/card_totals.py`. Si avviano dalla cartella del progetto. I dati (circa 56 MB) stanno in
+`data/`, che non va su GitHub: se mancano si riscaricano gratis con il primo comando.
+
+| Ordine | Programma | Cosa fa |
+|---|---|---|
+| 1 | `scarica.py` | Scarica i CSV di football-data.co.uk in `data/storico_fd` (salta quelli già presenti) |
+| 2 | `fd_cov.py` | Quante partite per campionato e da quando ci sono arbitro e falli |
+| 3 | `fd_study.py` | Gialli attesi per ogni partita, solo con dati precedenti; salva `data/studio_cartellini/fd_rows.pkl` |
+| 4 | `fd_report.py` | Rapporto veri/attesi per situazione: derby, favorita, arbitro, fase della stagione… |
+| 5 | `fd_tension.py` | Verifica dei fattori di tensione del modello |
+| 6 | `fd_drift.py` | Quanto pesare la stagione in corso rispetto alla scorsa |
+| 7 | `fd_total2.py` | Modello dei gialli totali: prove fattore per fattore, Over 2,5-5,5 |
+| 8 | `fd_final.py` | Pesi `W` e taratura `CAL` finali da copiare in `logic/card_totals.py` |
+| — | `formations.py` | Modulo contro modulo (solo stagione 2025-26, dalla cache di Sofascore e `data/tm_positions.json`) |
+
+Esempio:
+
+    venv/bin/python tools/studio_cartellini/scarica.py
+    venv/bin/python tools/studio_cartellini/fd_study.py
+    venv/bin/python tools/studio_cartellini/fd_report.py
+
+Da rifare a fine stagione 2026-27: con due stagioni di moduli `formations.py` diventa affidabile.
