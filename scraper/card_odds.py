@@ -96,10 +96,14 @@ def _events(sport_key, api_key):
     return data or []
 
 
-def _event_odds(sport_key, event, api_key, market_key="player_to_receive_card", prefix="card_odds", reserve=None):
-    """Quote di una partita: {"nome giocatore": [quota, quota, ...]}."""
+def _event_odds(sport_key, event, api_key, market_key="player_to_receive_card", prefix="card_odds", reserve=None,
+                cache_only=False):
+    """Quote di una partita: {"nome giocatore": [quota, quota, ...]}. cache_only: solo quelle già
+    scaricate, senza spendere richieste."""
     path = CACHE_DIR / f"{prefix}_{event['id']}.json"
     data, saved = _read(path)
+    if cache_only:
+        return data or {}
     now, kickoff = time.time(), _ts(event["commence_time"])
     if now >= kickoff:
         return data or {}  # iniziata: si tengono le ultime quote prima del via
@@ -202,13 +206,14 @@ def _soon_pairs(matches, league_key, api_key):
 SCORER_RESERVE = 200
 
 
-def add_scorer_odds(matches, league_key, api_key):
+def add_scorer_odds(matches, league_key, api_key, cache_only=False):
     """Aggiunge a ogni marcatore scorer_odds (quota media "segna in qualsiasi momento")."""
     if not api_key or league_key not in CARD_LEAGUES:
         return
     sport_key, pairs = _soon_pairs(matches, league_key, api_key)
     for m, e in pairs:
-        prices = _event_odds(sport_key, e, api_key, "player_goal_scorer_anytime", "scorer_odds", SCORER_RESERVE)
+        prices = _event_odds(sport_key, e, api_key, "player_goal_scorer_anytime", "scorer_odds", SCORER_RESERVE,
+                             cache_only=cache_only)
         for pick in m.get("top_picks", []):
             values = _player_prices(pick.get("player"), prices)
             if values:

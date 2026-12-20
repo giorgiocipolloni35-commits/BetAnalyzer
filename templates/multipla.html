@@ -27,7 +27,9 @@
 <section class="rigori-page">
     <div class="rigori-header">
         <h1 class="rigori-title">🔗 Multipla Builder</h1>
-        <p class="rigori-desc">Schedine automatiche generate combinando 6 fonti: Dashboard AI, Rigori, Cartellini, Marcatori, Risultato Esatto e Doppio Tempo.</p>
+        <p class="rigori-desc">Schedine automatiche dalle pagine Dashboard, Rigori, Cartellini, Marcatori, Risultato Esatto e Doppio Tempo (entrano solo le fonti che oggi hanno eventi abbastanza probabili).
+        <b>@quota</b> = quota vera, media dei bookmaker; <b>~quota</b> = quota giusta stimata da noi: quell'evento conviene solo se il tuo bookmaker paga di più.
+        Mai due eventi della stessa partita.</p>
     </div>
 
     <div class="rigori-controls">
@@ -96,7 +98,10 @@
         var dateStr = p.date ? '<span class="multi-pick-date">' + formatDate(p.date) + '</span>' : '';
         var removeBtn = removable ? '<span class="multi-pick-remove" onclick="removePick(this)" title="Rimuovi">✕</span>' : '';
 
-        return '<div class="multi-pick-row" data-odds="' + (p.odds||0) + '" data-prob="' + p.prob + '">' +
+        var oddsTxt = !p.odds ? '—' : (p.odds_real ? '@' + p.odds.toFixed(2) : '~' + p.odds.toFixed(2));
+        var oddsTitle = p.odds_real ? 'Quota media dei bookmaker' : 'Quota giusta stimata (100 / probabilità): nessuna quota vera disponibile';
+        var valTxt = (p.value && p.value >= 1.03) ? ' <span style="color:#22c55e;font-size:0.7rem;" title="probabilità × quota">valore ' + p.value.toFixed(2) + '</span>' : '';
+        return '<div class="multi-pick-row" data-odds="' + (p.odds||0) + '" data-prob="' + p.prob + '" data-real="' + (p.odds_real ? 1 : 0) + '">' +
             removeBtn +
             '<span class="multi-pick-src ' + srcClass + '">' + srcIcon + '</span>' +
             '<div class="multi-pick-match-box">' +
@@ -104,13 +109,22 @@
                 dateStr +
             '</div>' +
             '<span class="multi-pick-bet">' + confDot(p.prob) + p.bet + '</span>' +
-            '<span class="multi-pick-odds">@' + (p.odds ? p.odds.toFixed(2) : '—') + '</span>' +
+            '<span class="multi-pick-odds" title="' + oddsTitle + '"' + (p.odds_real ? '' : ' style="color:#94a3b8;font-style:italic;"') + '>' + oddsTxt + valTxt + '</span>' +
             '<span class="multi-pick-prob">' + p.prob + '%</span>' +
         '</div>';
     }
 
+    function evText(c) {
+        if (c.expected_return == null) return 'Resa media: dipende dalle quote del tuo bookmaker';
+        var r = Math.round((c.expected_return - 1) * 100);
+        return 'Resa media: ' + (r >= 0 ? '+' : '') + r + '% della puntata';
+    }
+
     function renderCombo(ct, combo) {
-        if (!combo || !combo.picks || combo.picks.length === 0) return '';
+        if (!combo || !combo.picks || combo.picks.length === 0) {
+            if (!ct.empty) return '';
+            return '<div class="multi-combo-card"><div class="multi-combo-header" style="border-left: 3px solid ' + ct.color + '"><div class="multi-combo-title"><span>' + ct.title + '</span><span class="multi-combo-desc">' + ct.empty + '</span></div></div></div>';
+        }
 
         var html = '<div class="multi-combo-card" id="combo-' + ct.key + '">';
         html += '<div class="multi-combo-header" style="border-left: 3px solid ' + ct.color + '">';
@@ -119,8 +133,9 @@
         html += '<span class="multi-combo-desc">' + ct.desc + '</span>';
         html += '</div>';
         html += '<div class="multi-combo-stats">';
-        html += '<span class="multi-combo-quota">Quota: <strong class="combo-odds">' + combo.combined_odds.toFixed(2) + '</strong></span>';
-        html += '<span class="multi-combo-prob">Prob: <strong class="combo-prob">' + combo.combined_prob + '%</strong></span>';
+        html += '<span class="multi-combo-quota">' + (combo.odds_real ? 'Quota' : 'Quota (in parte stimata)') + ': <strong class="combo-odds">' + combo.combined_odds.toFixed(2) + '</strong></span>';
+        html += '<span class="multi-combo-prob">Si vince: <strong class="combo-prob">' + combo.combined_prob + '%</strong></span>';
+        html += '<span class="multi-combo-ev" style="font-size:0.75rem;color:#94a3b8;">' + evText(combo) + '</span>';
         html += '</div>';
         html += '</div>';
 
@@ -133,7 +148,7 @@
         html += '<span style="font-size:0.8rem;color:#94a3b8;">Puntata €</span>';
         html += '<input type="number" class="multi-stake-input" value="10" min="1" max="1000" onchange="recalcPayout(this)">';
         html += '<span style="font-size:0.8rem;color:#94a3b8;">→</span>';
-        html += '<span class="multi-stake-payout">€' + (10 * combo.combined_odds).toFixed(2) + '</span>';
+        html += '<span class="multi-stake-payout">€' + (10 * combo.combined_odds).toFixed(2) + (combo.odds_real ? '' : ' (stimata)') + '</span>';
         html += '</div>';
 
         html += '</div>';
@@ -184,14 +199,15 @@
                 sources.forEach(function(s) {
                     mainHtml += '<span class="multi-source-chip active">' + (SRC_ICONS[s]||'') + ' ' + (SRC_LABELS[s]||s) + '</span>';
                 });
-                mainHtml += '<span style="font-size:0.75rem;color:#64748b;align-self:center;margin-left:auto;">' + combos.total_picks + ' pick totali</span>';
+                mainHtml += '<span style="font-size:0.75rem;color:#64748b;align-self:center;margin-left:auto;">' + combos.total_picks + ' pick totali, ' + (combos.real_odds_picks || 0) + ' con quota vera</span>';
                 mainHtml += '</div>';
 
                 // Combo cards
                 var comboTypes = [
-                    {key: 'sicura', title: '🛡 Schedina SICURA', desc: '4 pick alta probabilità — rischio basso, quota contenuta', color: '#22c55e'},
-                    {key: 'value', title: '💎 Schedina VALUE', desc: '4 pick alto valore atteso — miglior rapporto rischio/rendimento', color: '#3b82f6'},
-                    {key: 'rischio', title: '🔥 Schedina RISCHIO', desc: '6 pick quota alta — probabilità moderata, grande vincita potenziale', color: '#ef4444'},
+                    {key: 'sicura', title: '🛡 Schedina PIÙ PROBABILE', desc: 'i 4 eventi più probabili, uno per partita — quota bassa, e si perde comunque spesso', color: '#22c55e'},
+                    {key: 'value', title: '💎 Schedina VALUE', desc: 'solo eventi con quota vera che paga più del rischio (probabilità × quota sopra 1)', color: '#3b82f6',
+                     empty: 'Oggi nessun evento con quota vera paga più del rischio: niente schedina value.'},
+                    {key: 'rischio', title: '🔥 Schedina RISCHIO', desc: '4 eventi a quota alta (probabilità 20-40%), prima quelli con quota vera — si vince di rado', color: '#ef4444'},
                 ];
 
                 comboTypes.forEach(function(ct) {
@@ -231,7 +247,7 @@ function removePick(el) {
 
 function recalcCombo(card) {
     var rows = card.querySelectorAll('.multi-pick-row:not(.pick-removed)');
-    var odds = 1.0, prob = 1.0, count = 0;
+    var odds = 1.0, prob = 1.0, count = 0, allReal = true;
     rows.forEach(function(r) {
         var o = parseFloat(r.dataset.odds);
         var p = parseFloat(r.dataset.prob);
@@ -239,6 +255,7 @@ function recalcCombo(card) {
             odds *= o;
             prob *= p / 100;
             count++;
+            if (r.dataset.real !== '1') allReal = false;
         }
     });
     if (count === 0) { odds = 0; prob = 0; }
@@ -247,13 +264,18 @@ function recalcCombo(card) {
     var probEl = card.querySelector('.combo-prob');
     if (oddsEl) oddsEl.textContent = odds.toFixed(2);
     if (probEl) probEl.textContent = (prob * 100).toFixed(2) + '%';
+    var evEl = card.querySelector('.multi-combo-ev');
+    if (evEl) {
+        var r = Math.round((prob * odds - 1) * 100);
+        evEl.textContent = allReal && count ? 'Resa media: ' + (r >= 0 ? '+' : '') + r + '% della puntata' : 'Resa media: dipende dalle quote del tuo bookmaker';
+    }
 
     // Update payout
     var stakeInput = card.querySelector('.multi-stake-input');
     var payoutEl = card.querySelector('.multi-stake-payout');
     if (stakeInput && payoutEl) {
         var stake = parseFloat(stakeInput.value) || 10;
-        payoutEl.textContent = '€' + (stake * odds).toFixed(2);
+        payoutEl.textContent = '€' + (stake * odds).toFixed(2) + (allReal ? '' : ' (stimata)');
     }
 }
 

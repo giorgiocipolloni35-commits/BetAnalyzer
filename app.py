@@ -1699,9 +1699,9 @@ def api_multipla(league_key):
                 vr = rec.value_rating if hasattr(rec, 'value_rating') else rec.get("value_rating", 0)
                 confidence = rec.confidence if hasattr(rec, 'confidence') else rec.get("confidence", "")
 
-                # Estimate probability from odds (remove ~8% bookmaker margin)
+                # Probabilità dalla quota, tolto un margine medio del 5%
                 raw_prob = (100 / odds_val) if odds_val > 1 else 50
-                prob = round(raw_prob * 0.92)  # margin-adjusted
+                prob = round(raw_prob / 1.05)
 
                 all_picks.append({
                     "source": "dashboard",
@@ -1742,7 +1742,13 @@ def api_multipla(league_key):
                 from scraper.cards import CardAnalyzer
                 ca = CardAnalyzer(FOOTBALL_DATA_KEY)
                 cards_data = ca.analyze_league(league_key)
-                for match in cards_data.get("matches", [])[:15]:
+                cards_matches = cards_data.get("matches", [])[:15]
+                try:  # quote vere dei cartellini (stessa cache della pagina Cartellini)
+                    from scraper.card_odds import add_card_odds
+                    add_card_odds(cards_matches, league_key, ODDS_API_KEY)
+                except Exception as e:
+                    logger.warning("Multipla: quote cartellini non aggiunte: %s", e)
+                for match in cards_matches:
                     for p in match.get("top_picks", [])[:3]:
                         if p["probability"] >= 22:  # probabilità corrette: i più a rischio stanno fra 22 e 35
                             diff_flag = " ⚠DIFF" if p.get("diffidato") else ""
@@ -1751,7 +1757,7 @@ def api_multipla(league_key):
                                 "match": f"{match['home_team']} vs {match['away_team']}",
                                 "date": match.get("utcDate"),
                                 "bet": f"🟨 {p['player']}{diff_flag}",
-                                "odds": None,
+                                "odds": p.get("card_odds"),
                                 "prob": p["probability"],
                                 "value_rating": 0,
                                 "confidence": "",
@@ -1765,7 +1771,13 @@ def api_multipla(league_key):
                 from scraper.scorers import ScorerAnalyzer
                 sa = ScorerAnalyzer(FOOTBALL_DATA_KEY)
                 scorers_data = sa.analyze_league(league_key)
-                for match in scorers_data.get("matches", [])[:15]:
+                scorer_matches = scorers_data.get("matches", [])[:15]
+                try:  # quote "segna" solo se già scaricate: qui non si spendono richieste
+                    from scraper.card_odds import add_scorer_odds
+                    add_scorer_odds(scorer_matches, league_key, ODDS_API_KEY, cache_only=True)
+                except Exception as e:
+                    logger.warning("Multipla: quote marcatori non aggiunte: %s", e)
+                for match in scorer_matches:
                     for p in match.get("top_picks", [])[:2]:
                         if p["probability"] >= 25:
                             all_picks.append({
@@ -1773,7 +1785,7 @@ def api_multipla(league_key):
                                 "match": f"{match['home_team']} vs {match['away_team']}",
                                 "date": match.get("utcDate"),
                                 "bet": f"⚽ {p['player']} segna",
-                                "odds": None,
+                                "odds": p.get("scorer_odds"),
                                 "prob": p["probability"],
                                 "value_rating": 0,
                                 "confidence": "",
@@ -1787,12 +1799,20 @@ def api_multipla(league_key):
                 from scraper.correct_score import CorrectScoreAnalyzer
                 csa = CorrectScoreAnalyzer(FOOTBALL_DATA_KEY)
                 cs_data = csa.analyze_league(league_key)
+                from logic.market_probs import saved_odds, find_odds
+                from logic.multipla import odds_from_books
+                try:
+                    saved = saved_odds(league_key)
+                except Exception:
+                    saved = []
                 for match in cs_data.get("matches", [])[:15]:
                     agg = match.get("aggregates", {})
                     h = match["home_team"]
                     a = match["away_team"]
                     match_label = f"{h} vs {a}"
                     utc = match.get("utcDate")
+                    books = find_odds(h, a, utc, saved) if saved else []
+                    n_before = len(all_picks)
 
                     # Over/Under 2.5
                     o25 = agg.get("over_25", 0)
@@ -1842,6 +1862,12 @@ def api_multipla(league_key):
                             "bet": f"2 ({a})", "odds": None, "prob": round(aw),
                             "value_rating": 0, "confidence": "",
                         })
+                    # quote vere (mediana dei bookmaker) per i mercati appena aggiunti
+                    attr = {"Over 2.5": "over25", "Under 2.5": "under25", "Goal (GG)": "gg", "No Goal (NG)": "ng"}
+                    for p in all_picks[n_before:]:
+                        key = attr.get(p["bet"]) or ("home" if p["bet"].startswith("1 (") else "away" if p["bet"].startswith("2 (") else None)
+                        if key and books:
+                            p["odds"] = odds_from_books(books, key)
             except Exception as e:
                 logger.warning("Multipla: correct_score error: %s", e)
 
@@ -1892,111 +1918,8 @@ def api_multipla(league_key):
         if not all_picks:
             return jsonify({"success": False, "error": "Nessuna pick disponibile. Lancia prima le analisi."})
 
-        # Sort all picks by date (closest first)
-        all_picks.sort(key=lambda x: (x.get("date") or "9999-12-31"))
-
-        # ── Assign estimated odds where missing ──
-        for p in all_picks:
-            if p["odds"] is None and p["prob"] > 0:
-                # Convert probability to fair odds, then add ~8% bookmaker margin
-                fair_odds = 100 / p["prob"]
-                p["odds"] = round(fair_odds * 0.92, 2)  # what a bookmaker would pay
-
-        # ── Build 3 combo types ──
-
-        def _build_combo(pool, n, avoid_same_match=True, avoid_same_source_match=True):
-            """Select n picks, diversifying by match and source."""
-            selected = []
-            seen_matches = set()
-            seen_source_match = set()
-            for p in pool:
-                key = f"{p['source']}_{p['match']}"
-                if avoid_same_match and p["match"] in seen_matches:
-                    continue
-                if avoid_same_source_match and key in seen_source_match:
-                    continue
-                selected.append(p)
-                seen_matches.add(p["match"])
-                seen_source_match.add(key)
-                if len(selected) >= n:
-                    break
-            if len(selected) < n:
-                for p in pool:
-                    if p not in selected:
-                        selected.append(p)
-                        if len(selected) >= n:
-                            break
-            return selected
-
-        # SICURA: top 4 by probability (high prob = safe, >50% each)
-        sicura_pool = sorted(all_picks, key=lambda x: x["prob"], reverse=True)
-        sicura_picks = _build_combo(sicura_pool, 4)
-        sicura_picks.sort(key=lambda x: x.get("date") or "9999-12-31")
-
-        # VALUE: maximize source diversity — one pick per source, highest prob each
-        # This gives a balanced "best of each model" combo
-        value_picks = []
-        seen_sources = set()
-        by_source = {}
-        for p in all_picks:
-            src = p["source"]
-            if src not in by_source:
-                by_source[src] = []
-            by_source[src].append(p)
-        # Sort each source's picks by prob desc
-        for src in by_source:
-            by_source[src].sort(key=lambda x: x["prob"], reverse=True)
-        # Round-robin: best from each source
-        source_order = sorted(by_source.keys(), key=lambda s: by_source[s][0]["prob"] if by_source[s] else 0, reverse=True)
-        seen_matches_v = set()
-        for src in source_order:
-            for p in by_source[src]:
-                if p["match"] not in seen_matches_v:
-                    value_picks.append(p)
-                    seen_matches_v.add(p["match"])
-                    break
-            if len(value_picks) >= 5:
-                break
-        # If we still need more, fill from top picks
-        if len(value_picks) < 4:
-            for p in sorted(all_picks, key=lambda x: x["prob"], reverse=True):
-                if p not in value_picks and p["match"] not in seen_matches_v:
-                    value_picks.append(p)
-                    seen_matches_v.add(p["match"])
-                    if len(value_picks) >= 4:
-                        break
-        value_picks.sort(key=lambda x: x.get("date") or "9999-12-31")
-
-        # RISCHIO: 6 picks in the 20-55% range from different matches
-        rischio_pool = [p for p in all_picks if 20 <= p["prob"] <= 55]
-        rischio_pool.sort(key=lambda x: x["prob"], reverse=True)
-        rischio_picks = _build_combo(rischio_pool, 6)
-        rischio_picks.sort(key=lambda x: x.get("date") or "9999-12-31")
-
-        def _calc_combo_stats(picks):
-            combined_odds = 1.0
-            combined_prob = 1.0
-            for p in picks:
-                odds = p.get("odds") or 2.0
-                combined_odds *= odds
-                combined_prob *= p["prob"] / 100
-            return {
-                "picks": picks,
-                "combined_odds": round(combined_odds, 2),
-                "combined_prob": round(combined_prob * 100, 2),
-            }
-
-        # Source count for stats
-        sources_used = list(set(p["source"] for p in all_picks))
-
-        result = {
-            "sicura": _calc_combo_stats(sicura_picks) if sicura_picks else None,
-            "value": _calc_combo_stats(value_picks) if value_picks else None,
-            "rischio": _calc_combo_stats(rischio_picks) if len(rischio_picks) >= 3 else None,
-            "all_picks": all_picks,
-            "sources_used": sources_used,
-            "total_picks": len(all_picks),
-        }
+        from logic.multipla import build_combos
+        result = build_combos(all_picks)
 
         return jsonify({"success": True, "data": result})
 
