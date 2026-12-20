@@ -274,6 +274,16 @@ def _to_sportmonks_format(ss: dict) -> dict:
         "penalty_won": ss.get("penaltyWon", 0),
         "penalties_taken": ss.get("penaltiesTaken", 0),
 
+        # Portieri (prima mancavano: parate, porte inviolate e gol subiti restavano a 0
+        # per tutti, e il Top XI trattava ogni portiere come se non subisse gol)
+        "saves": ss.get("saves", 0),
+        "clean_sheets": ss.get("cleanSheet", 0),
+        "goals_conceded": ss.get("goalsConceded", 0),
+        "saves_insidebox": ss.get("savedShotsFromInsideTheBox", 0),
+        "goals_prevented": round(ss.get("goalsPrevented", 0) or 0, 2),
+        "penalty_saves": ss.get("penaltySave", 0),
+        "errors_lead_to_goal": ss.get("errorLeadToGoal", 0),
+
         # Extended stats (Sofascore-only, enriches analysis)
         "big_chances_created": ss.get("bigChancesCreated", 0),
         "big_chances_missed": ss.get("bigChancesMissed", 0),
