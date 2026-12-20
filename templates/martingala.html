@@ -8,6 +8,44 @@
         <p class="rigori-desc">Squadre in astinenza da pareggio: chi giocare e quando il prossimo X è statisticamente vicino.</p>
     </div>
 
+    <!-- Squadre pareggione: storico dal 2000 + stagione in corso -->
+    <div id="pg-box" class="pg-box">
+        <div class="pg-head">
+            <h2 class="pg-title">🤝 Le squadre più "pareggione" dei 5 grandi campionati</h2>
+            <p class="pg-desc">Pareggi di ogni squadra quest'anno, la stagione scorsa, nelle ultime 5 stagioni e dal 2000.
+                La <b>tendenza</b> è la percentuale di pareggi che ci si aspetta da qui in avanti.</p>
+        </div>
+        <div id="pg-status" class="pg-status">Carico i dati…</div>
+        <div id="pg-top" class="pg-top"></div>
+        <div id="pg-controls" class="pg-controls" style="display:none">
+            <select id="pg-league" class="ref-filter-select"><option value="">Tutti e 5 i campionati</option></select>
+            <input type="text" id="pg-search" class="ref-filter-input" placeholder="🔍 Cerca squadra...">
+            <span id="pg-count" class="ref-filter-count"></span>
+        </div>
+        <div id="pg-table-wrap" class="rigori-table-wrap" style="display:none">
+            <table class="rigori-table pg-table">
+                <thead><tr>
+                    <th>#</th>
+                    <th data-k="team">Squadra</th>
+                    <th data-k="now_pct" title="Pareggi / partite di questa stagione">Quest'anno</th>
+                    <th data-k="last_pct" title="Percentuale di pareggi della stagione scorsa (solo se era in questo campionato)">Stagione scorsa</th>
+                    <th data-k="five_pct" title="Percentuale di pareggi nelle ultime 5 stagioni giocate in questo campionato">Ultime 5</th>
+                    <th data-k="all_pct" title="Percentuale di pareggi dal 2000-01, solo le stagioni in questo campionato">Dal 2000</th>
+                    <th data-k="trend_pct" title="Pareggi attesi da qui in avanti: media del campionato più la parte dello scarto delle ultime 5 stagioni che negli anni si è ripetuta">Tendenza ↓</th>
+                </tr></thead>
+                <tbody id="pg-tbody"></tbody>
+            </table>
+        </div>
+        <div class="pg-note">
+            <b>Come leggerla.</b> Su 25 anni dei 5 grandi campionati la percentuale di pareggi dell'andata non dice niente
+            sul ritorno (correlazione 0,00 su 2.510 squadre-stagione): quella di quest'anno è mostrata ma non entra nella tendenza.
+            Della stagione scorsa si ripete solo il 15% dello scarto dalla media, delle ultime 5 stagioni circa la metà:
+            le vere "pareggione" si vedono su tanti anni e la differenza con la media è di pochi punti.
+            Per lo stesso motivo un pareggio non diventa più probabile perché "manca da tante partite".
+            Le neopromosse senza stagioni recenti in questo campionato hanno la media del campionato.
+        </div>
+    </div>
+
     <div class="rigori-controls">
         <label class="rigori-select-label">Campionato:</label>
         <select id="mg-league" class="rigori-select">
@@ -104,6 +142,27 @@
 </section>
 
 <style>
+.pg-box { background: var(--card-bg, #1e293b); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 16px; margin-bottom: 22px; }
+.pg-title { font-size: 1.1rem; margin: 0 0 4px; color: #f1f5f9; }
+.pg-desc { font-size: 0.82rem; color: #94a3b8; margin: 0 0 12px; }
+.pg-status { font-size: 0.8rem; color: #94a3b8; padding: 6px 0; }
+.pg-top { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.pg-card { background: rgba(56,189,248,0.07); border: 1px solid rgba(56,189,248,0.18); border-radius: 10px; padding: 10px 12px; }
+.pg-card .pg-rank { font-size: 0.7rem; color: #7dd3fc; font-weight: 700; }
+.pg-card .pg-team { font-size: 0.92rem; font-weight: 700; color: #f1f5f9; margin: 2px 0; }
+.pg-card .pg-big { font-size: 1.35rem; font-weight: 800; color: #fbbf24; }
+.pg-card .pg-small { font-size: 0.72rem; color: #94a3b8; line-height: 1.45; }
+.pg-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+.pg-controls .ref-filter-select, .pg-controls .ref-filter-input { width: auto; min-width: 200px; flex: 1; }
+.pg-table th[data-k] { cursor: pointer; white-space: nowrap; }
+.pg-table td { white-space: nowrap; }
+.pg-table .pg-muted { color: #64748b; font-size: 0.75rem; }
+.pg-table tr.pg-hl td { background: rgba(251,191,36,0.06); }
+.pg-note { font-size: 0.75rem; color: #94a3b8; line-height: 1.55; margin-top: 12px; }
+@media (max-width: 768px) {
+    .pg-table th:nth-child(6), .pg-table td:nth-child(6) { display: none; }
+    .pg-controls .ref-filter-select, .pg-controls .ref-filter-input { min-width: 100%; }
+}
 /* ---- Filter bar (shared pattern) ---- */
 .ref-filters {
     display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
@@ -478,6 +537,75 @@
 .mg-summary-item .mg-warn { color: #f59e0b; font-weight: 700; }
 </style>
 
+<script>
+(function() {
+    var DATA = [], sortKey = 'trend_pct', sortDesc = true;
+    var esc = function(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+    var pct = function(v) { return v == null ? '–' : String(v).replace('.', ',') + '%'; };
+    var cell = function(p, d, n, extra) {
+        if (p == null) return '<span class="pg-muted">' + (extra || '–') + '</span>';
+        return '<b>' + pct(p) + '</b> <span class="pg-muted">' + d + '/' + n + (extra ? ' · ' + extra : '') + '</span>';
+    };
+    function render() {
+        var lg = document.getElementById('pg-league').value;
+        var q = document.getElementById('pg-search').value.trim().toLowerCase();
+        var rows = DATA.filter(function(r) { return (!lg || r.league === lg) && (!q || r.team.toLowerCase().indexOf(q) >= 0); });
+        rows.sort(function(a, b) {
+            var x = a[sortKey], y = b[sortKey];
+            if (sortKey === 'team') return sortDesc ? String(y).localeCompare(x) : String(x).localeCompare(y);
+            x = x == null ? -1 : x; y = y == null ? -1 : y;
+            return sortDesc ? y - x : x - y;
+        });
+        var top = DATA.slice().sort(function(a, b) { return b.trend_pct - a.trend_pct; })
+                      .filter(function(r) { return !lg || r.league === lg; }).slice(0, 10);
+        var topIds = {}; top.forEach(function(r) { topIds[r.league + r.team_id] = 1; });
+        document.getElementById('pg-top').innerHTML = top.map(function(r, i) {
+            return '<div class="pg-card"><div class="pg-rank">#' + (i + 1) + ' · ' + r.flag + ' ' + esc(r.league_name) + '</div>'
+                 + '<div class="pg-team">' + esc(r.team) + '</div>'
+                 + '<div class="pg-big">' + pct(r.trend_pct) + '</div>'
+                 + '<div class="pg-small">media campionato ' + pct(r.league_pct) + '<br>ultime 5: ' + pct(r.five_pct)
+                 + ' · dal 2000: ' + pct(r.all_pct) + '<br>quest\'anno: ' + pct(r.now_pct) + ' (' + r.now_draws + '/' + r.now_matches + ')</div></div>';
+        }).join('');
+        document.getElementById('pg-tbody').innerHTML = rows.map(function(r, i) {
+            return '<tr class="' + (topIds[r.league + r.team_id] ? 'pg-hl' : '') + '"><td>' + (i + 1) + '</td>'
+                 + '<td>' + r.flag + ' <b>' + esc(r.team) + '</b> <span class="pg-muted">' + r.position + '°</span></td>'
+                 + '<td>' + cell(r.now_pct, r.now_draws, r.now_matches) + '</td>'
+                 + '<td>' + cell(r.last_pct, r.last_draws, r.last_matches, r.last_pct == null ? 'non c\'era' : '') + '</td>'
+                 + '<td>' + cell(r.five_pct, r.five_draws, r.five_matches, r.five_pct == null ? 'neopromossa' : (r.five_seasons < 5 ? r.five_seasons + ' stag.' : '')) + '</td>'
+                 + '<td>' + cell(r.all_pct, r.all_draws, r.all_matches, r.all_pct == null ? '' : r.all_seasons + ' stag.') + '</td>'
+                 + '<td><b style="color:#fbbf24">' + pct(r.trend_pct) + '</b> <span class="pg-muted">media ' + pct(r.league_pct) + '</span></td></tr>';
+        }).join('');
+        document.getElementById('pg-count').textContent = rows.length + ' squadre';
+    }
+    fetch('/api/pareggione').then(function(r) { return r.json(); }).then(function(j) {
+        var st = document.getElementById('pg-status');
+        if (!j.success) { st.textContent = '⚠ ' + (j.error || 'Dati non disponibili'); return; }
+        DATA = j.data;
+        var sel = document.getElementById('pg-league');
+        Object.keys(j.leagues).forEach(function(k) {
+            var o = document.createElement('option'); o.value = k;
+            o.textContent = j.leagues[k].flag + ' ' + j.leagues[k].name; sel.appendChild(o);
+        });
+        st.textContent = j.missing && j.missing.length ? '⚠ Mancano: ' + j.missing.join(', ') : '';
+        st.style.display = st.textContent ? '' : 'none';
+        document.getElementById('pg-controls').style.display = '';
+        document.getElementById('pg-table-wrap').style.display = '';
+        sel.addEventListener('change', render);
+        document.getElementById('pg-search').addEventListener('input', render);
+        document.querySelectorAll('.pg-table th[data-k]').forEach(function(th) {
+            th.addEventListener('click', function() {
+                var k = th.getAttribute('data-k');
+                sortDesc = (k === sortKey) ? !sortDesc : k !== 'team';
+                sortKey = k;
+                document.querySelectorAll('.pg-table th[data-k]').forEach(function(h) { h.textContent = h.textContent.replace(/ [↓↑]$/, ''); });
+                th.textContent += sortDesc ? ' ↓' : ' ↑';
+                render();
+            });
+        });
+        render();
+    }).catch(function() { document.getElementById('pg-status').textContent = '⚠ Errore di connessione.'; });
+})();
+</script>
 <script>
 (function() {
     var leagueSel = document.getElementById('mg-league');

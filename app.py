@@ -3201,6 +3201,37 @@ def api_martingala(league_key):
         return jsonify({"success": False, "error": str(e)})
 
 
+@app.route("/api/pareggione")
+def api_pareggione():
+    """Squadre dei 5 grandi campionati: pareggi di quest'anno, della scorsa stagione, delle ultime 5
+    e dal 2000, con la tendenza stimata sulle stagioni passate (logic/draws_history.py)."""
+    from scraper.martingala import analyze_martingala, LEAGUE_CODES as MG_CODES
+    from logic.draws_history import team_row
+    flags = {"SA": "🇮🇹", "PL": "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "PD": "🇪🇸", "BL1": "🇩🇪", "FL1": "🇫🇷"}
+    rows, missing, leagues = [], [], {}
+    for lk in ("italy_serie_a", "england_premier_league", "spain_la_liga", "germany_bundesliga", "france_ligue_1"):
+        code = MG_CODES[lk]
+        try:
+            r = analyze_martingala(lk)
+        except Exception as e:
+            logger.error("Pareggione %s: %s", lk, e)
+            r = {"success": False}
+        if not r.get("success"):
+            missing.append(LEAGUE_DISPLAY_NAMES.get(lk, lk))
+            continue
+        leagues[code] = {"name": r["league"], "flag": flags[code], "now_pct": r.get("league_draw_pct")}
+        for t in r["data"]:
+            row = team_row(code, t["team"], t["draws"], t["matches"])
+            row.update(team=t["team"], team_id=t["team_id"], position=t["position"], league=code,
+                       league_name=r["league"], flag=flags[code])
+            rows.append(row)
+            leagues[code]["hist_pct"] = row["league_pct"]
+    if not rows:
+        return jsonify({"success": False, "error": "Dati non disponibili al momento, riprova tra un minuto."})
+    rows.sort(key=lambda x: (-x["trend_pct"], -(x["five_pct"] or 0)))
+    return jsonify({"success": True, "data": rows, "leagues": leagues, "missing": missing})
+
+
 # ------------------------------------------------------------------ #
 #  Doppio Tempo — HT/FT Analysis                                       #
 # ------------------------------------------------------------------ #
