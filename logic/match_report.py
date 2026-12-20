@@ -224,6 +224,11 @@ def _referee_text(ref):
     return text
 
 
+def _combos(r):
+    c = r.get("combos") or {}
+    return (c.get("pairs") or []) + (c.get("triples") or [])
+
+
 def _fair(p):
     return 100 / p["probability"] if p.get("probability") else None
 
@@ -252,6 +257,13 @@ def to_text(r):
                        + (" | DIFFIDATO" if p.get("diffidato") else ""))
         if not picks:
             out.append("Nessun dato")
+    combos = _combos(r)
+    if combos:
+        out += ["", "## 🔗 Multiple nella partita (squadre opposte)"]
+        out += [f"{i}. {' + '.join(p['player'] + ' ' + str(p['probability']) + '%' for p in c['players'])}: "
+                f"{_num(c['prob'], 1)}% | quota giusta {_num(c['fair_odds'])}"
+                + (f" | quote medie moltiplicate {_num(c['odds_product'])}" if c.get("odds_product") else "")
+                for i, c in enumerate(combos, 1)]
     if r["pairs"]:
         out += ["", "## 🔁 Coppie che si danno il cambio"]
         out += [f"{i}. {' + '.join(p['player'] for p in x['players'])} ({x['team']}): {_num(x['prob'], 1)}% | {_pair_note(x)}"
@@ -392,6 +404,18 @@ def to_html(r, site_url=""):
                          "Gialli di tutte e due le squadre (un rosso diretto non conta). Modello imparato su 25 anni di partite:"
                          " squadre, arbitro, derby, partita equilibrata o a senso unico, fase della stagione."
                          " Controlla come conta i cartellini la tua giocata.")
+
+    combos = _combos(r)
+    if combos:
+        rows = [[_cell(" + ".join(p["player"] for p in c["players"]),
+                       " · ".join(f"{p['player']} {p['probability']}%" for p in c["players"])),
+                 f"<b>{_num(c['prob'], 1)}%</b>", _num(c["fair_odds"]),
+                 _good(_num(c["odds_product"]), c["value"]) if c.get("odds_product") else "–"] for c in combos]
+        body += _section("🔗 Multiple nella partita", _table(["Giocatori (squadre opposte)", "Prob.", "Quota giusta", "Quote medie ×"], rows),
+                         "Quando una partita si accende i falli arrivano da tutte e due le parti: giocatori di squadre opposte"
+                         " vengono ammoniti insieme più spesso del semplice prodotto delle probabilità (coppie x1,07, triple"
+                         " 2+1 x1,15; misurato su 30.884 partite). Se la quota della tua multipla è più alta della quota giusta,"
+                         " paga più del dovuto. Controlla che Snai permetta di combinare giocatori della stessa partita.")
 
     body += _section("🔁 Coppie che si danno il cambio", _table(
         ["Coppia", "Prob.", "Quota giusta"],

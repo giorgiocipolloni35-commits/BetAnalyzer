@@ -25,6 +25,24 @@ campionato, arbitro dove c'è). Poi si guarda dove i gialli veri si scostano dal
 | Agosto-ottobre | 1,04-1,05 | arbitri più severi a inizio stagione |
 | Maggio | 0,89 | |
 
+## Multiple nella stessa partita
+
+Giocatori di **squadre opposte** vengono ammoniti insieme più spesso del prodotto delle loro
+probabilità: quando la partita si accende i falli arrivano da tutte e due le parti. Tra compagni di
+squadra nessun effetto. 30.884 partite (Transfermarkt 2013-2025, 7 campionati), giocatori con almeno
+60 minuti:
+
+| Combinazione | Veri / prodotto delle probabilità |
+|---|---|
+| 2 compagni di squadra | 1,00 |
+| 2 di squadre opposte (tutti) | 1,07-1,08 |
+| 2 di squadre opposte, tra i 3 più a rischio di ogni squadra | 1,08 |
+| Tripla 2+1, tra i 3 più a rischio di ogni squadra | 1,18-1,20 |
+
+Il sito propone coppie e triple di squadre opposte con x1,07 e x1,15 (un po' più prudenti):
+`logic/card_combos.py`. Se la quota della multipla è il prodotto delle quote singole, è valore in più.
+(`tools/studio_cartellini/tm_arbitro_multiple.py`)
+
 ## Cosa NON conta (nonostante si creda)
 
 - **Modulo contro modulo**: rifatto su 14 stagioni (2012-2025, 7 campionati, 61.382 squadre-partita,

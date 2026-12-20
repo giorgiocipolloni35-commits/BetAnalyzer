@@ -902,6 +902,7 @@ class BetAnalyzerWorker:
                      ("Gol di entrambe nel secondo tempo", f"{a['gg_st']:.0f}%")]
             return rows
 
+        from logic.card_combos import best_combos
         from zoneinfo import ZoneInfo
         kickoff = datetime.fromisoformat(m_dict["match_date"].replace("Z", "+00:00"))
         report = {
@@ -912,6 +913,7 @@ class BetAnalyzerWorker:
                         "cards_pm": cards.get("referee_cards_pm"), "league_avg": cards.get("league_avg_cards_pm")},
             "cards": card_picks, "scorers": goal_picks, "opp_fouled": opp_fouled,
             "card_totals": cards.get("card_totals"),
+            "combos": part("multiple", lambda: best_combos(card_picks["home"], card_picks["away"]), {}),
             "pairs": part("coppie", pairs, []) if known else [],
             "markets": part("mercati", lambda: mr.market_rows(score_model.get("aggregates") or {}, m_dict.get("odds")), []),
             "scores": [s["score"] for s in (score_model.get("top_scores") or [])[:3]],

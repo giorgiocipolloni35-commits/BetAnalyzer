@@ -183,6 +183,20 @@ function _formatDate(isoStr) {
                              + String(m.card_totals.expected).replace('.', ',') + '</b> · Over 3,5 <b>' + f(o['3.5'])
                              + '</b> · Over 4,5 <b>' + f(o['4.5']) + '</b> · Over 5,5 ' + f(o['5.5']) + '</div>';
                     }
+                    if (m.combos && ((m.combos.pairs || []).length || (m.combos.triples || []).length)) {
+                        var esc = function(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+                        var num = function(v) { return String(v).replace('.', ','); };
+                        html += '<div class="cards-combos" style="font-size:0.8rem;color:#cbd5e1;margin:0 0 8px;padding:8px 10px;background:rgba(56,189,248,0.07);border-radius:8px;"'
+                             + ' title="Giocatori di squadre opposte vengono ammoniti insieme più spesso del semplice prodotto delle probabilità: coppie x1,07, triple 2+1 x1,15 (misurato su 30.884 partite, 2013-2025)">';
+                        html += '<div style="font-weight:600;margin-bottom:2px;">🔗 Multiple nella partita (squadre opposte)</div>';
+                        (m.combos.pairs || []).concat(m.combos.triples || []).forEach(function(c) {
+                            var names = c.players.map(function(p) { return esc(p.player) + ' <small>' + p.probability + '%</small>'; }).join(' + ');
+                            var bk = c.odds_product ? ' · quote medie moltiplicate <b' + (c.value ? ' style="color:#4ade80"' : '') + '>' + num(c.odds_product.toFixed(2)) + '</b>' : '';
+                            html += '<div>' + names + ' → <b>' + num(c.prob) + '%</b> · quota giusta <b>' + num(c.fair_odds.toFixed(2)) + '</b>' + bk + '</div>';
+                        });
+                        html += '<div style="font-size:0.72rem;color:#94a3b8;margin-top:2px;">Se la quota della tua multipla è più alta della quota giusta, paga più del dovuto. Controlla che Snai permetta di combinare giocatori della stessa partita.</div>';
+                        html += '</div>';
+                    }
 
                     // Collect unique roles for this match
                     var matchRoles = {};

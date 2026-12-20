@@ -3017,6 +3017,14 @@ def api_cartellini(league_key):
             hidden = max(0, len(matches_out) - keep)
             matches_out = matches_out[:keep]
 
+        # Multiple nella stessa partita, giocatori di squadre opposte (logic/card_combos.py)
+        try:
+            from logic.card_combos import match_combos
+            for m in matches_out:
+                m["combos"] = match_combos(m)
+        except Exception as e:
+            logger.warning("Multiple cartellini non calcolate: %s", e)
+
         return jsonify({"success": True, "data": matches_out, "hidden": hidden})
     except Exception as e:
         logger.error(f"Errore analisi cartellini: {e}")
