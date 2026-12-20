@@ -18,6 +18,8 @@ pesi di `logic/card_totals.py`. Si avviano dalla cartella del progetto. I dati (
 | — | `tm_load.py` | Scarica l'archivio pubblico Transfermarkt (2012-oggi) in `data/transfermarkt`, circa 220 MB |
 | — | `tm_moduli.py` | Modulo contro modulo su 14 stagioni |
 | — | `tm_contro_squadra.py gialli` / `gol` | Il giocatore ci ricasca contro la stessa squadra? |
+| — | `tm_arbitro_multiple.py` | Quanto pesare l'arbitro; multiple di giocatori della stessa partita |
+| — | `tm_arbitri.py` | **Ogni estate**: rifà `logic/arbitri_storico.json` (storico lungo degli arbitri usato dal sito) |
 
 Esempio:
 

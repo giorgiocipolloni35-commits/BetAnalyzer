@@ -43,6 +43,17 @@ Il sito propone coppie e triple di squadre opposte con x1,07 e x1,15 (un po' pi�
 `logic/card_combos.py`. Se la quota della multipla è il prodotto delle quote singole, è valore in più.
 (`tools/studio_cartellini/tm_arbitro_multiple.py`)
 
+## Arbitro: lo storico lungo
+
+Su 61.680 squadre-partita (Transfermarkt 2013-2025, arbitro in tutti e 7 i campionati) l'arbitro conta
+(+0,6-0,9% sulla previsione dei gialli di squadra). Con lo storico che ha il sito (1-2 stagioni) il peso
+migliore è quello che usava già; con lo storico lungo (dal 2012, le stagioni vecchie pesano la metà
+ogni anno) può pesare circa il doppio. Prova sul modello del sito (2025-26, 42.000 presenze, storico
+fino al 2024-25): +0,05% con il moltiplicatore alla potenza 1,5, meglio in 7 campionati su 8 (Francia
+-0,03%). In uso: `logic/referees.py` con `logic/arbitri_storico.json`, da rifare ogni estate con
+`tools/studio_cartellini/tm_arbitri.py`. Tutti gli arbitri del 2025-26 trovati (nomi spagnoli e
+diminutivi inglesi compresi); per gli arbitri nuovi resta il calcolo di prima.
+
 ## Cosa NON conta (nonostante si creda)
 
 - **Modulo contro modulo**: rifatto su 14 stagioni (2012-2025, 7 campionati, 61.382 squadre-partita,
@@ -84,4 +95,4 @@ giornate i gialli attesi passano da 990 a 889 contro 860 veri.
 
 - Chi prende il giallo resta in gran parte caso: anche i bookmaker ordinano bene solo il 60% delle
   coppie (50 = a caso).
-- L'arbitro è nei dati di football-data solo per Inghilterra e Scozia.
+- L'arbitro è nei dati di football-data solo per Inghilterra e Scozia (in Transfermarkt per tutti e 7 i campionati).

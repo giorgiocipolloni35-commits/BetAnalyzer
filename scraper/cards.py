@@ -14,6 +14,7 @@ import re
 
 from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES, CACHE_DIR, latest_teams
 from logic.match_importance import detect_derby
+from logic.referees import multiplier as long_referee_multiplier
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,8 @@ def _load_tm_positions() -> dict:
 # (78.000 titolari, 26.000 subentrati; archivio Transfermarkt) e verificati provando
 # su una stagione la correzione calcolata sull'altra.
 # logit(vera) = a + b * logit(modello) + c * max(0, vittoria - 0,45)
+# Peso dell'arbitro quando c'è lo storico lungo (logic/referees.py): potenza sul moltiplicatore
+REF_POWER_LONG = 1.5
 CALIBRATION_STARTER = (-0.882, 0.399, -1.191)
 CALIBRATION_BENCH = (-1.708, 0.317, -1.209)   # chi parte in panchina, quando entra
 FAVORITE_FROM = 0.45
@@ -139,6 +142,9 @@ class CardAnalyzer:
 
         # Build referee stats
         referee_stats = self._build_referee_card_stats(cache)
+        # Solo la stagione in corso: quelle prima vengono dallo storico lungo (logic/referees.py)
+        referee_stats_cur = self._build_referee_card_stats(
+            {k: v for k, v in cache.items() if current_ids is None or str(k) in current_ids})
 
         # Build player×referee cross-stats (#1)
         player_referee_cross = self._build_player_referee_cross(cache)
@@ -285,6 +291,17 @@ class CardAnalyzer:
                 effective_ref_cpm = league_avg_cards_pm
 
             ref_multiplier = effective_ref_cpm / league_avg_cards_pm if league_avg_cards_pm > 0 else 1.0
+            # Storico lungo dell'arbitro (dal 2012) + stagione in corso: si stima meglio e può pesare
+            # di più sui giocatori. Prova 2025-26 (42.000 presenze): +0,04%, meglio in 7 campionati su 8.
+            # Se l'arbitro non è nella tabella resta il calcolo di prima.
+            ref_cur = referee_stats_cur.get(ref_name) if ref_name else None
+            ref_long = long_referee_multiplier(code, ref_name, ref_cur["cards_per_match"] if ref_cur else 0,
+                                          ref_cur["matches"] if ref_cur else 0, league_avg_cards_pm)
+            if ref_long is not None:
+                ref_multiplier = ref_long
+                ref_player_mult = ref_long ** REF_POWER_LONG
+            else:
+                ref_player_mult = ref_multiplier
 
             # Underdog factor: team lower in standings defends more → more fouls
             home_pos = team_positions.get(home_id, num_teams // 2)
@@ -412,7 +429,7 @@ class CardAnalyzer:
                 # La squadra sfavorita in classifica resta solo come informazione: rigiocando la
                 # stagione non aiutava a prevedere (come forma recente, fine stagione, minuto del
                 # giallo e precedenti con avversario e arbitro, tolti più sotto)
-                adjusted_prob = hist_ypm * fouls_mult * tackles_mult * role_mult * opp_mult * ref_multiplier
+                adjusted_prob = hist_ypm * fouls_mult * tackles_mult * role_mult * opp_mult * ref_player_mult
 
                 # La tensione della partita si applica dopo la taratura (match_mult): vedi sopra
 

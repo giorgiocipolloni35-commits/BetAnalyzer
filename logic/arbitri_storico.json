@@ -1,0 +1,1044 @@
+{
+"BL1": {
+"half_days": 365.0,
+"refs": {
+"Bastian Dankert": [
+17.962,
+22.647
+],
+"Benjamin Brand": [
+22.062,
+21.828
+],
+"Benjamin Cortus": [
+2.39,
+2.036
+],
+"Christian Dingert": [
+19.157,
+19.755
+],
+"Daniel Schlager": [
+23.155,
+22.234
+],
+"Daniel Siebert": [
+25.886,
+25.692
+],
+"Deniz Aytekin": [
+17.739,
+19.587
+],
+"Dr. Felix Brych": [
+8.09,
+10.884
+],
+"Dr. Matthias Jöllenbeck": [
+20.225,
+20.414
+],
+"Felix Zwayer": [
+29.071,
+26.367
+],
+"Florian Badstübner": [
+15.674,
+21.337
+],
+"Florian Exner": [
+16.701,
+14.784
+],
+"Frank Willenborg": [
+19.37,
+16.763
+],
+"Guido Winkmann": [
+0.661,
+0.653
+],
+"Harm Osmers": [
+22.7,
+22.069
+],
+"Manuel Gräfe": [
+0.601,
+0.853
+],
+"Marco Fritz": [
+6.466,
+5.881
+],
+"Markus Schmidt": [
+0.758,
+0.67
+],
+"Martin Petersen": [
+18.95,
+16.919
+],
+"Max Burda": [
+0.572,
+0.754
+],
+"Patrick Ittrich": [
+11.006,
+13.483
+],
+"Robert Hartmann": [
+16.867,
+19.953
+],
+"Robert Schröder": [
+14.337,
+14.988
+],
+"Robin Braun": [
+7.891,
+7.705
+],
+"Sascha Stegemann": [
+21.271,
+23.156
+],
+"Sven Jablonski": [
+21.97,
+25.367
+],
+"Sören Storks": [
+18.192,
+16.165
+],
+"Timo Gerach": [
+12.512,
+12.771
+],
+"Tobias Reichel": [
+17.2,
+16.6
+],
+"Tobias Stieler": [
+19.238,
+22.968
+],
+"Tobias Welz": [
+23.446,
+19.466
+]
+},
+"until": "2026-05-16"
+},
+"DED": {
+"half_days": 365.0,
+"refs": {
+"Alex Bos": [
+23.101,
+23.059
+],
+"Allard Lindhout": [
+29.995,
+32.784
+],
+"Bas Nijhuis": [
+21.444,
+25.425
+],
+"Björn Kuipers": [
+0.721,
+0.874
+],
+"Danny Makkelie": [
+39.749,
+39.128
+],
+"Dennis Higler": [
+25.463,
+25.209
+],
+"Edwin van de Graaf": [
+13.211,
+13.178
+],
+"Erwin Blank": [
+16.485,
+17.34
+],
+"Ingmar Oostrom": [
+16.023,
+17.357
+],
+"Jannick van der Laan": [
+23.115,
+21.761
+],
+"Jeroen Manschot": [
+39.523,
+34.269
+],
+"Jochem Kamphuis": [
+7.988,
+6.773
+],
+"Joey Kooij": [
+26.747,
+27.072
+],
+"Kevin Blom": [
+1.07,
+1.123
+],
+"Laurens Gerrets": [
+1.651,
+1.296
+],
+"Marc Nagtegaal": [
+23.597,
+27.548
+],
+"Martijn Vos": [
+12.008,
+10.43
+],
+"Martin Peréz": [
+1.056,
+0.902
+],
+"Martin van den Kerkhof": [
+16.648,
+22.486
+],
+"Pol van Boekel": [
+5.555,
+7.189
+],
+"Richard Martens": [
+11.183,
+11.17
+],
+"Rob Dieperink": [
+21.614,
+19.689
+],
+"Robin Hensgens": [
+19.006,
+17.197
+],
+"Sander van der Eijk": [
+30.813,
+28.842
+],
+"Serdar Gözübüyük": [
+48.843,
+41.048
+],
+"Siemen Mulder": [
+0.547,
+0.589
+],
+"Stan Teuben": [
+2.509,
+2.281
+]
+},
+"until": "2026-05-17"
+},
+"FL1": {
+"half_days": 365.0,
+"refs": {
+"Abdelatif Kherradji": [
+14.721,
+14.881
+],
+"Amaury Delerue": [
+2.084,
+1.608
+],
+"Antony Gautier": [
+1.424,
+1.717
+],
+"Bastien Dechepy": [
+27.217,
+23.761
+],
+"Benoît Bastien": [
+29.461,
+29.472
+],
+"Benoît Millot": [
+23.777,
+24.816
+],
+"Clément Turpin": [
+25.378,
+28.981
+],
+"Eric Wattellier": [
+22.305,
+27.617
+],
+"Florent Batta": [
+9.654,
+10.556
+],
+"Frank Schneider": [
+0.842,
+0.772
+],
+"François Letexier": [
+29.33,
+26.331
+],
+"Gaël Angoula": [
+13.05,
+14.663
+],
+"Guillaume Paradis": [
+12.303,
+11.724
+],
+"Hakim Ben El Hadj": [
+20.256,
+20.731
+],
+"Johan Hamel": [
+2.0,
+2.306
+],
+"Jérémie Pignard": [
+30.32,
+27.189
+],
+"Jérémy Stinat": [
+25.286,
+25.838
+],
+"Jérôme Brisard": [
+28.201,
+27.077
+],
+"Jérôme Miguelgorry": [
+0.649,
+0.604
+],
+"Karim Abed": [
+0.737,
+0.827
+],
+"Marc Bollengier": [
+24.604,
+24.142
+],
+"Mathieu Vernice": [
+24.888,
+22.111
+],
+"Mikael Lesage": [
+2.021,
+1.844
+],
+"Pierre Gaillouste": [
+5.625,
+5.222
+],
+"Romain Lissorgue": [
+17.326,
+16.21
+],
+"Ruddy Buquet": [
+18.552,
+21.109
+],
+"Stéphanie Frappart": [
+23.644,
+22.67
+],
+"Thomas Léonard": [
+28.541,
+28.645
+],
+"Willy Delajod": [
+25.025,
+27.882
+]
+},
+"until": "2026-05-17"
+},
+"PD": {
+"half_days": 365.0,
+"refs": {
+"Adrián Cordero Vega": [
+23.368,
+24.78
+],
+"Alejandro Hernández Hernández": [
+35.327,
+29.402
+],
+"Alejandro Muñiz Ruiz": [
+27.348,
+28.34
+],
+"Alejandro Quintero González": [
+22.31,
+22.18
+],
+"Carlos del Cerro Grande": [
+3.736,
+4.021
+],
+"César Soto Grado": [
+29.687,
+31.007
+],
+"De Burgos Bengoetxea": [
+24.951,
+30.312
+],
+"Estrada Fernández": [
+1.038,
+1.037
+],
+"Francisco José Hernández Maeso": [
+20.451,
+25.963
+],
+"Guillermo Cuadra Fernández": [
+26.967,
+29.036
+],
+"Iosu Galech Apezteguía": [
+14.614,
+14.589
+],
+"Isidro Díaz de Mera Escuderos": [
+30.185,
+29.358
+],
+"Javier Alberola Rojas": [
+23.75,
+30.485
+],
+"Javier Iglesias Villanueva": [
+5.475,
+5.874
+],
+"Jesús Gil Manzano": [
+31.815,
+30.492
+],
+"Jorge Figueroa Vázquez": [
+6.931,
+7.086
+],
+"José Luis Guzmán Mansilla": [
+15.181,
+13.056
+],
+"José Luis Munuera Montero": [
+27.931,
+30.871
+],
+"José María Sánchez Martínez": [
+28.155,
+27.737
+],
+"José Sánchez Santos": [
+0.689,
+0.998
+],
+"Juan Luis Pulido Santana": [
+12.101,
+11.811
+],
+"Juan Martínez Munuera": [
+28.643,
+28.358
+],
+"Mario Melero López": [
+11.122,
+14.019
+],
+"Mateo Busquets Ferrer": [
+31.186,
+26.204
+],
+"Mateu Lahoz": [
+3.412,
+3.939
+],
+"Medié Jiménez": [
+0.901,
+0.843
+],
+"Miguel Sesma Espinosa": [
+13.334,
+15.671
+],
+"Miguel Ángel Ortiz Arias": [
+25.237,
+29.43
+],
+"Pablo González Fuertes": [
+13.489,
+15.443
+],
+"Santiago Jaime Latre": [
+1.642,
+1.78
+],
+"Valentin Pizarro Gomez": [
+2.663,
+3.189
+],
+"Víctor García Acosta": [
+0.163,
+0.716
+],
+"Víctor García Verdura": [
+21.001,
+25.199
+]
+},
+"until": "2026-05-24"
+},
+"PL": {
+"half_days": 365.0,
+"refs": {
+"Andre Marriner": [
+3.174,
+3.443
+],
+"Andrew Kitchen": [
+3.476,
+4.018
+],
+"Andrew Madley": [
+28.187,
+33.048
+],
+"Anthony Taylor": [
+46.369,
+47.04
+],
+"Chris Kavanagh": [
+43.117,
+40.431
+],
+"Craig Pawson": [
+30.543,
+32.886
+],
+"Darren Bond": [
+6.844,
+6.767
+],
+"Darren England": [
+34.693,
+31.169
+],
+"David Coote": [
+11.309,
+8.858
+],
+"David Webb": [
+0.866,
+0.977
+],
+"Farai Hallam": [
+2.948,
+4.476
+],
+"Graham Scott": [
+2.529,
+3.144
+],
+"Jarred Gillett": [
+29.53,
+29.937
+],
+"John Brooks": [
+24.046,
+21.919
+],
+"Jonathan Moss": [
+2.12,
+2.484
+],
+"Josh Smith": [
+1.938,
+1.798
+],
+"Kevin Friend": [
+2.19,
+2.15
+],
+"Lee Mason": [
+0.574,
+0.686
+],
+"Lewis Smith": [
+4.242,
+4.047
+],
+"Martin Atkinson": [
+2.138,
+2.641
+],
+"Matthew Donohue": [
+3.951,
+2.865
+],
+"Michael Oliver": [
+38.985,
+42.476
+],
+"Michael Salisbury": [
+20.267,
+19.736
+],
+"Mike Dean": [
+2.785,
+2.561
+],
+"Paul Tierney": [
+19.77,
+20.702
+],
+"Peter Bankes": [
+30.495,
+29.968
+],
+"Robert Jones": [
+32.687,
+29.519
+],
+"Sam Allison": [
+1.032,
+0.612
+],
+"Samuel Allison": [
+0.6,
+0.634
+],
+"Samuel Barrott": [
+30.472,
+30.634
+],
+"Simon Hooper": [
+31.669,
+28.921
+],
+"Stuart Attwell": [
+39.152,
+34.44
+],
+"Thomas Bramall": [
+25.881,
+24.754
+],
+"Thomas Kirk": [
+3.555,
+5.13
+],
+"Tim Robinson": [
+17.927,
+16.983
+],
+"Tony Harrington": [
+16.658,
+18.177
+]
+},
+"until": "2026-05-24"
+},
+"PPL": {
+"half_days": 365.0,
+"refs": {
+"André Narciso": [
+19.009,
+18.59
+],
+"António Nobre": [
+24.872,
+25.642
+],
+"Anzhony Rodrigues": [
+9.672,
+11.77
+],
+"Artur Soares Dias": [
+6.863,
+6.091
+],
+"Bruno José Costa": [
+12.442,
+16.567
+],
+"Bruno Vieira": [
+6.004,
+5.714
+],
+"Carlos Macedo": [
+10.826,
+16.529
+],
+"Cláudio Pereira": [
+21.675,
+24.021
+],
+"David Silva": [
+23.124,
+20.12
+],
+"Diogo Rosa": [
+6.718,
+5.564
+],
+"Fábio Melo": [
+2.856,
+2.786
+],
+"Fábio Veríssimo": [
+30.526,
+28.072
+],
+"Gonçalo Neves": [
+1.269,
+1.681
+],
+"Gustavo Correia": [
+24.225,
+21.753
+],
+"Hugo Miguel": [
+1.629,
+1.569
+],
+"Hugo Silva": [
+0.715,
+0.77
+],
+"Hélder Carvalho": [
+12.821,
+17.169
+],
+"Hélder Malheiro": [
+21.28,
+21.879
+],
+"Iancu Vasilica": [
+12.388,
+16.992
+],
+"José Bessa": [
+17.073,
+14.618
+],
+"João Gonçalves": [
+24.849,
+26.794
+],
+"João Pinheiro": [
+24.493,
+25.03
+],
+"Luís Filipe": [
+5.463,
+7.146
+],
+"Luís Godinho": [
+28.151,
+28.433
+],
+"Manuel Mota": [
+2.8,
+3.457
+],
+"Manuel Oliveira": [
+6.286,
+6.595
+],
+"Miguel Fonseca": [
+11.477,
+10.678
+],
+"Miguel Nogueira": [
+20.41,
+23.516
+],
+"Márcio Torres": [
+4.912,
+7.187
+],
+"Nuno Almeida": [
+7.01,
+8.415
+],
+"Pedro Ramalho": [
+12.152,
+10.484
+],
+"Ricardo Baixinho": [
+18.845,
+14.817
+],
+"Rui Costa": [
+3.949,
+3.933
+],
+"Sérgio Guelho": [
+13.143,
+14.358
+],
+"Tiago Martins": [
+9.205,
+8.685
+],
+"Vítor Ferreira": [
+2.372,
+2.531
+]
+},
+"until": "2026-05-16"
+},
+"SA": {
+"half_days": 365.0,
+"refs": {
+"Alberto Ruben Arena": [
+7.15,
+8.607
+],
+"Alberto Santoro": [
+1.694,
+1.53
+],
+"Alessandro Prontera": [
+2.927,
+3.385
+],
+"Andrea Airaghi Colombo": [
+1.377,
+1.306
+],
+"Andrea Calzavara": [
+2.01,
+2.68
+],
+"Andrea Colombo": [
+23.518,
+21.195
+],
+"Andrea Zanotti": [
+0.79,
+1.0
+],
+"Antonio Giua": [
+5.352,
+5.551
+],
+"Antonio Rapuano": [
+16.021,
+15.788
+],
+"Daniele Chiffi": [
+17.242,
+23.277
+],
+"Daniele Doveri": [
+21.593,
+28.824
+],
+"Daniele Orsato": [
+5.843,
+5.982
+],
+"Daniele Perenzoni": [
+2.324,
+2.761
+],
+"Daniele Rutella": [
+0.124,
+0.5
+],
+"Davide Di Marco": [
+2.146,
+3.468
+],
+"Davide Ghersini": [
+1.141,
+1.833
+],
+"Davide Massa": [
+30.759,
+27.177
+],
+"Ermanno Feliciani": [
+10.574,
+16.687
+],
+"Fabio Maresca": [
+22.47,
+19.611
+],
+"Fabrizio Pasqua": [
+0.467,
+0.627
+],
+"Federico Dionisi": [
+5.776,
+6.202
+],
+"Federico La Penna": [
+20.7,
+21.443
+],
+"Francesco Cosso": [
+1.234,
+1.506
+],
+"Francesco Fourneau": [
+16.846,
+16.709
+],
+"Giacomo Camplone": [
+0.501,
+0.595
+],
+"Gianluca Aureliano": [
+4.377,
+5.108
+],
+"Gianluca Manganiello": [
+14.675,
+18.529
+],
+"Gianpaolo Calvarese": [
+0.758,
+0.856
+],
+"Giovanni Ayroldi": [
+17.985,
+15.107
+],
+"Giuseppe Collu": [
+12.003,
+11.817
+],
+"Giuseppe Mucera": [
+1.716,
+2.55
+],
+"Ivano Pezzuto": [
+2.593,
+2.763
+],
+"Juan Luca Sacchi": [
+15.414,
+17.618
+],
+"Kevin Bonacina": [
+8.668,
+11.218
+],
+"Livio Marinelli": [
+13.283,
+16.455
+],
+"Luca Massimi": [
+4.89,
+5.594
+],
+"Luca Pairetto": [
+20.932,
+18.587
+],
+"Luca Zufferli": [
+15.635,
+21.54
+],
+"Manuel Volpi": [
+0.902,
+0.848
+],
+"Marco Di Bello": [
+14.458,
+21.047
+],
+"Marco Guida": [
+20.074,
+20.585
+],
+"Marco Monaldi": [
+0.867,
+0.5
+],
+"Marco Piccinini": [
+14.529,
+15.883
+],
+"Maria Sole Ferrieri Caputi": [
+4.18,
+4.32
+],
+"Mario Perri": [
+0.524,
+0.996
+],
+"Massimiliano Irrati": [
+2.514,
+2.179
+],
+"Matteo Marcenaro": [
+16.715,
+15.62
+],
+"Matteo Marchetti": [
+16.295,
+18.637
+],
+"Maurizio Mariani": [
+23.226,
+24.819
+],
+"Michael Fabbri": [
+23.635,
+24.28
+],
+"Niccolò Turrini": [
+1.054,
+1.0
+],
+"Paolo Valeri": [
+2.111,
+2.004
+],
+"Paride Tremolada": [
+4.525,
+3.449
+],
+"Piero Giacomelli": [
+1.017,
+1.092
+],
+"Rosario Abisso": [
+15.474,
+16.63
+],
+"Simone Galipò": [
+1.523,
+0.97
+],
+"Simone Sozza": [
+21.226,
+24.235
+],
+"Valerio Crezzini": [
+6.136,
+7.095
+]
+},
+"until": "2026-05-24"
+}
+}
