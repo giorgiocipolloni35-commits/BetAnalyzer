@@ -809,11 +809,18 @@ class CardAnalyzer:
             if match:
                 resolved_names[fd_low] = match
 
+        # Chi quest'anno non ha mai giocato né è stato convocato (andato via in estate,
+        # es. Leão al Galatasaray) non va mostrato con la squadra della stagione scorsa.
+        # Solo dopo le prime giornate: a inizio stagione quasi nessuno ha ancora giocato.
+        season_started = sum(1 for mid in cache if is_cur(mid)) >= 30
+
         result = {}
         for pid, data in players.items():
             tid = data.get("team_id")
             # Skip players without a team (can't assign to anyone)
             if tid is None:
+                continue
+            if season_started and pid not in seen_cur:
                 continue
             p_name_lower = data["player"].lower()
             if p_name_lower == "?":

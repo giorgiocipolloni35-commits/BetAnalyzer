@@ -554,8 +554,15 @@ class ScorerAnalyzer:
             if match:
                 resolved_names[fd_low] = match
 
+        # Chi quest'anno non ha mai giocato né è stato convocato (andato via in estate,
+        # es. Leão al Galatasaray) non va mostrato con la squadra della stagione scorsa.
+        # Solo dopo le prime giornate: a inizio stagione quasi nessuno ha ancora giocato.
+        season_started = sum(1 for mid in cache if is_cur(mid)) >= 30
+
         result = {}
         for sid, data in players.items():
+            if season_started and sid not in seen_cur:
+                continue
             tid = data["team_id"]
             p_name_lower = data["player"].lower()
 
