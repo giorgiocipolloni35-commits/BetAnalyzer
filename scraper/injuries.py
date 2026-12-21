@@ -44,8 +44,10 @@ CACHE_TTL = 6 * 3600  # 6 hours
 # Se Transfermarkt non risponde si usa la copia salvata, ma solo se è recente:
 # una lista vecchia segna infortunati giocatori già guariti e non vede i nuovi.
 MAX_STALE = 2 * 86400
+RETRY_AFTER = 3600   # dopo un rifiuto di Transfermarkt si riprova fra un'ora
+_LAST_FAIL: dict[str, float] = {}
 
-# Nomi di Transfermarkt troppo diversi da quelli di football-data: nome esatto di football-data
+# Nomi di Transfermarkt o Sofascore troppo diversi da quelli di football-data: nome esatto di football-data
 TM_ALIASES = {
     "inter milan": "FC Internazionale Milano",
     "sporting cp": "Sporting Clube de Portugal",
@@ -53,6 +55,11 @@ TM_ALIASES = {
     "olympique lyon": "Olympique Lyonnais",
     "az alkmaar": "AZ",
     "excelsior rotterdam": "SBV Excelsior",
+    # nomi brevi di Sofascore
+    "inter": "FC Internazionale Milano",
+    "espanyol": "RCD Espanyol de Barcelona",
+    "real racing club": "Real Racing Club de Santander",
+    "borussia m'gladbach": "Borussia Mönchengladbach",
 }
 # Parole comuni a più squadre: da sole non bastano per abbinare due nomi
 _COMMON_WORDS = {
@@ -94,21 +101,28 @@ def get_injured_players(league_key: str) -> list[dict]:
             except Exception:
                 pass
 
+    # Se Transfermarkt ha appena rifiutato, non riprovare a ogni apertura di pagina
+    if time.time() - _LAST_FAIL.get(league_key, 0) < RETRY_AFTER:
+        return _load_stale_cache(cache_path, quiet=True)
+
     # Fetch from Transfermarkt
     url = f"https://www.transfermarkt.com/wettbewerb/verletztespieler/wettbewerb/{tm_code}"
     try:
         r = requests.get(url, headers=HEADERS, timeout=15)
         if r.status_code != 200:
             logger.warning("Transfermarkt %s returned HTTP %d", league_key, r.status_code)
+            _LAST_FAIL[league_key] = time.time()
             return _load_stale_cache(cache_path)
     except Exception as e:
         logger.warning("Transfermarkt fetch error for %s: %s", league_key, e)
+        _LAST_FAIL[league_key] = time.time()
         return _load_stale_cache(cache_path)
 
     results = _parse_injury_page(r.text)
     if not results:
         # Pagina anti-bot o cambiata: non sovrascrivere la lista buona con una vuota
         logger.warning("Transfermarkt %s: nessun infortunato letto dalla pagina", league_key)
+        _LAST_FAIL[league_key] = time.time()
         return _load_stale_cache(cache_path)
     logger.info("Scraped %d injured players for %s", len(results), league_key)
 
@@ -149,7 +163,7 @@ def map_tm_teams(tm_teams, fd_teams) -> dict[str, str]:
     out = {}
     by_low = {f.lower(): f for f in fd_teams}
     for tm in tm_teams:
-        alias = TM_ALIASES.get(tm.lower(), "").lower()
+        alias = TM_ALIASES.get(tm.lower(), tm).lower()
         if alias in by_low:
             out[tm] = by_low[alias]
             continue
@@ -185,11 +199,13 @@ def get_injured_by_team(league_key: str) -> dict[str, list[dict]]:
     return by_team
 
 
-def _load_stale_cache(cache_path: str) -> list[dict]:
+def _load_stale_cache(cache_path: str, quiet: bool = False) -> list[dict]:
     """Copia salvata se Transfermarkt non risponde, ma solo se ha meno di MAX_STALE."""
     if os.path.exists(cache_path):
         age = time.time() - os.path.getmtime(cache_path)
         if age > MAX_STALE:
+            if quiet:
+                return []
             logger.warning("Infortuni: copia di Transfermarkt vecchia di %d giorni, non usata (%s)",
                            age // 86400, os.path.basename(cache_path))
             return []
