@@ -18,6 +18,7 @@
 .cp-fact b { display: block; font-size: 0.95rem; color: var(--text); font-variant-numeric: tabular-nums; }
 .cp-player { font-size: 0.8rem; line-height: 1.45; }
 .cp-player span { color: var(--text-muted); }
+.cp-role { font-size: 0.65rem; font-weight: 600; color: var(--text-muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.25rem; margin-left: 0.25rem; vertical-align: middle; }
 .cp-warn { color: #f59e0b; font-size: 0.78rem; }
 #cp-search { min-width: 0; }
 </style>
@@ -71,6 +72,8 @@
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const plain = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     const num = n => Number(n).toLocaleString('it-IT', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+    const ROLE = {GK: 'POR', DEF: 'DIF', MID: 'CEN', ATT: 'ATT'};
+    const role = p => ROLE[p.role] ? '<small class="cp-role" title="Ruolo">' + ROLE[p.role] + '</small>' : '';
     const times = n => n === 1 ? '1 volta' : n + ' volte';
     const cards = n => n === 1 ? '1 cartellino' : n + ' cartellini';
     const when = iso => new Date(iso).toLocaleString('it-IT', {weekday:'short', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
@@ -102,7 +105,7 @@
         else if (a.lineup_status === 'starter' && b.lineup_status === 'starter') warn = 'Partono tutti e due titolari: non possono darsi il cambio.';
         else if (a.lineup_status === 'bench' && b.lineup_status === 'bench') warn = 'Sono tutti e due in panchina.';
         const next = x.next ? esc(x.next.home) + ' - ' + esc(x.next.away) + ', ' + when(x.next.date) : 'Prossima partita non in calendario';
-        return '<article class="cp-card"><div class="cp-head"><div><div class="cp-names">' + esc(a.player) + ' + ' + esc(b.player) + '</div>' +
+        return '<article class="cp-card"><div class="cp-head"><div><div class="cp-names">' + esc(a.player) + role(a) + ' + ' + esc(b.player) + role(b) + '</div>' +
             '<div class="cp-sub">' + esc(x.flag) + ' ' + esc(x.team) + '<br>' + next + '</div></div>' +
             '<div class="cp-prob"><strong>' + num(x.prob) + '%</strong><div class="cp-sub">quota giusta<br><b>' + num(x.fair_odds) + '</b></div></div></div>' +
             '<div class="cp-facts"><div class="cp-fact"><b>' + x.swaps + ' su ' + x.together + '</b>si sono dati il cambio, nelle gare giocate da tutti e due</div>' +

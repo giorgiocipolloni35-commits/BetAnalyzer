@@ -210,7 +210,7 @@ def _pair_stats(a, b, read, rates, names, team_id):
 
     def person(x):
         s = people[x]
-        return {"id": x, "player": names.get(x) or "?", "matches": s["matches"], "started": s["started"],
+        return {"id": x, "player": names.get(x) or "?", "role": rates.role.get(x), "matches": s["matches"], "started": s["started"],
                 "cards": s["cards"], "sub_matches": s["sub_matches"], "sub_cards": s["sub_cards"],
                 "enters_for_other": len(enters[x]),
                 "enter_minute": round(sum(enters[x]) / len(enters[x])) if enters[x] else None,
