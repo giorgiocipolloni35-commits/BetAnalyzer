@@ -41,6 +41,32 @@ HEADERS = {
 }
 
 CACHE_TTL = 6 * 3600  # 6 hours
+# Se Transfermarkt non risponde si usa la copia salvata, ma solo se è recente:
+# una lista vecchia segna infortunati giocatori già guariti e non vede i nuovi.
+MAX_STALE = 2 * 86400
+
+# Nomi di Transfermarkt troppo diversi da quelli di football-data: nome esatto di football-data
+TM_ALIASES = {
+    "inter milan": "FC Internazionale Milano",
+    "sporting cp": "Sporting Clube de Portugal",
+    "athletic bilbao": "Athletic Club",
+    "olympique lyon": "Olympique Lyonnais",
+    "az alkmaar": "AZ",
+    "excelsior rotterdam": "SBV Excelsior",
+}
+# Parole comuni a più squadre: da sole non bastano per abbinare due nomi
+_COMMON_WORDS = {
+    "united", "city", "town", "real", "sporting", "athletic", "atletico", "clube",
+    "esporte", "futebol", "foot", "ball", "regatas", "sociedade", "esportiva",
+    "associacao", "wanderers", "albion", "hotspur", "rovers", "county", "olympique",
+    "stade", "borussia", "racing", "deportivo", "sport", "sporting",
+}
+
+
+def injuries_age(league_key: str):
+    """Età in secondi della lista infortuni salvata, None se non c'è."""
+    path = os.path.join(CACHE_DIR, f"{league_key}.json")
+    return time.time() - os.path.getmtime(path) if os.path.exists(path) else None
 
 
 def get_injured_players(league_key: str) -> list[dict]:
@@ -80,6 +106,10 @@ def get_injured_players(league_key: str) -> list[dict]:
         return _load_stale_cache(cache_path)
 
     results = _parse_injury_page(r.text)
+    if not results:
+        # Pagina anti-bot o cambiata: non sovrascrivere la lista buona con una vuota
+        logger.warning("Transfermarkt %s: nessun infortunato letto dalla pagina", league_key)
+        return _load_stale_cache(cache_path)
     logger.info("Scraped %d injured players for %s", len(results), league_key)
 
     # Save cache
@@ -92,15 +122,62 @@ def get_injured_players(league_key: str) -> list[dict]:
     return results
 
 
+def _team_words(name: str) -> set[str]:
+    from scraper.sofascore_details import _norm_team
+    return {w for w in _norm_team(name).split() if len(w) >= 3 and w not in _COMMON_WORDS}
+
+
+def _team_score(tm_name: str, fd_name: str) -> float:
+    """0 se non c'è nessuna parola distintiva in comune, altrimenti parole comuni + somiglianza."""
+    import difflib
+    from scraper.sofascore_details import _norm_team
+    common = _team_words(tm_name) & _team_words(fd_name)
+    if not common:
+        return 0.0
+    return len(common) + difflib.SequenceMatcher(None, _norm_team(tm_name), _norm_team(fd_name)).ratio()
+
+
+def map_tm_teams(tm_teams, fd_teams) -> dict[str, str]:
+    """{nome Transfermarkt: nome football-data}, solo per le coppie che si scelgono
+    a vicenda come migliori (così "Inter Milan" non finisce sul Milan)."""
+    tm_teams, fd_teams = list(tm_teams), list(fd_teams)
+
+    def best(name, pool, score):
+        scored = sorted(((score(name, x), x) for x in pool), reverse=True)
+        return scored[0][1] if scored and scored[0][0] > 0 else None
+
+    out = {}
+    by_low = {f.lower(): f for f in fd_teams}
+    for tm in tm_teams:
+        alias = TM_ALIASES.get(tm.lower(), "").lower()
+        if alias in by_low:
+            out[tm] = by_low[alias]
+            continue
+        fd = best(tm, fd_teams, _team_score)
+        if fd and best(fd, tm_teams, lambda f, t: _team_score(t, f)) == tm:
+            out[tm] = fd
+    return out
+
+
 def get_injured_by_team(league_key: str) -> dict[str, list[dict]]:
     """Return injured players grouped by team name (lowercase).
 
     {team_name_lower: [{"player": str, "injury": str}, ...]}
+    Il nome è quello di football-data quando si riesce ad abbinarlo, così le
+    pagine trovano la squadra anche se Transfermarkt la chiama in un altro modo.
     """
     players = get_injured_players(league_key)
+    names = {}
+    try:
+        from scraper.penalties import LEAGUE_CODES
+        from scraper.standings import load_standings
+        fd_teams = [t["name"] for t in load_standings(LEAGUE_CODES[league_key]).values() if t.get("name")]
+        names = map_tm_teams({p["team"] for p in players}, fd_teams)
+    except Exception as e:
+        logger.debug("Nomi squadre Transfermarkt non abbinati per %s: %s", league_key, e)
     by_team: dict[str, list[dict]] = {}
     for p in players:
-        team_low = p["team"].lower()
+        team_low = names.get(p["team"], p["team"]).lower()
         by_team.setdefault(team_low, []).append({
             "player": p["player"],
             "injury": p["injury"],
@@ -109,8 +186,13 @@ def get_injured_by_team(league_key: str) -> dict[str, list[dict]]:
 
 
 def _load_stale_cache(cache_path: str) -> list[dict]:
-    """Load stale cache as fallback when fetch fails."""
+    """Copia salvata se Transfermarkt non risponde, ma solo se ha meno di MAX_STALE."""
     if os.path.exists(cache_path):
+        age = time.time() - os.path.getmtime(cache_path)
+        if age > MAX_STALE:
+            logger.warning("Infortuni: copia di Transfermarkt vecchia di %d giorni, non usata (%s)",
+                           age // 86400, os.path.basename(cache_path))
+            return []
         try:
             with open(cache_path, "r") as f:
                 return json.load(f)

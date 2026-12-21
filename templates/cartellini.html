@@ -130,6 +130,11 @@ function _formatDate(isoStr) {
                 }
 
                 const matches = data.data || [];
+                if (data.injuries_warning) {
+                    status.style.display = 'block';
+                    status.className = 'rigori-status rigori-warn';
+                    status.textContent = '⚠ ' + data.injuries_warning;
+                }
                 if (matches.length === 0) {
                     status.style.display = 'block';
                     status.className = 'rigori-status rigori-warn';

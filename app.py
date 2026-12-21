@@ -2875,6 +2875,18 @@ def cartellini_page():
     return render_template("cartellini.html", state=_state, freshness=freshness)
 
 
+def _injuries_warning(league_key):
+    """Avviso se la lista infortuni di Transfermarkt è vecchia o manca."""
+    from scraper.injuries import injuries_age, MAX_STALE, TRANSFERMARKT_LEAGUES
+    keys = LEAGUE_KEYS_ALL if league_key == "top10" else [league_key]
+    old = [LEAGUE_DISPLAY_NAMES.get(k, k) for k in keys if TRANSFERMARKT_LEAGUES.get(k)
+           and (injuries_age(k) is None or injuries_age(k) > MAX_STALE)]
+    if not old:
+        return None
+    return ("Infortuni non aggiornati (" + ", ".join(old) + "): Transfermarkt non risponde, "
+            "gli infortunati non sono segnati. Controlla gli assenti prima di giocare.")
+
+
 @app.route("/api/cartellini/<league_key>")
 def api_cartellini(league_key):
     if not FOOTBALL_DATA_KEY:
@@ -2948,7 +2960,8 @@ def api_cartellini(league_key):
         except Exception as e:
             logger.warning("Multiple cartellini non calcolate: %s", e)
 
-        return jsonify({"success": True, "data": matches_out, "hidden": hidden})
+        return jsonify({"success": True, "data": matches_out, "hidden": hidden,
+                        "injuries_warning": _injuries_warning(league_key)})
     except Exception as e:
         logger.error(f"Errore analisi cartellini: {e}")
         return jsonify({"success": False, "error": str(e)})
