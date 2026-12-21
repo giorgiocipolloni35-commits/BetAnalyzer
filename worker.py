@@ -1065,7 +1065,18 @@ class BetAnalyzerWorker:
         except Exception as e:
             logger.warning(f"Correzione quote cartellini non riuscita: {e}")
 
+        last_missing = 0.0
         while True:
+            # Assenti delle prossime partite da Sofascore, per tutte le pagine del sito
+            # (anche con il worker disabilitato: servono a Cartellini, Marcatori, Rigori...)
+            try:
+                from scraper.sofascore_missing import refresh as refresh_missing, REFRESH_EVERY
+                if time.time() - last_missing > REFRESH_EVERY:
+                    last_missing = time.time()
+                    refresh_missing()
+            except Exception as e:
+                logger.warning(f"Assenti Sofascore non aggiornati: {e}")
+
             try:
                 # 1. Controlla se il worker è abilitato
                 if not self._is_enabled():

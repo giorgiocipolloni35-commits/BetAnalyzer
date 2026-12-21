@@ -97,6 +97,11 @@ function _formatDate(isoStr) {
                 }
 
                 const matches = data.data || [];
+                if (data.injuries_warning) {
+                    status.style.display = 'block';
+                    status.className = 'rigori-status rigori-warn';
+                    status.textContent = '⚠ ' + data.injuries_warning;
+                }
                 if (matches.length === 0) {
                     status.style.display = 'block';
                     status.className = 'rigori-status rigori-warn';
@@ -220,6 +225,9 @@ function _formatDate(isoStr) {
                             } else {
                                 absentBadge = ' <span class="cards-absent-badge absent-other">❌ ' + (p.absent_reason || 'ASSENTE') + '</span>';
                             }
+                        }
+                        if (!p.absent && p.doubtful) {
+                            absentBadge = ' <span class="cards-absent-badge absent-other" title="' + String(p.doubtful).replace(/"/g, '&quot;') + '">⚠ IN DUBBIO</span>';
                         }
 
                         // Lineup status badge (from worker lineup cache)

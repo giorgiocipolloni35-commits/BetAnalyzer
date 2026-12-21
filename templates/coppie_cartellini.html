@@ -92,6 +92,7 @@
         if (p.sub_matches) t += '. Da subentrato: ' + cards(p.sub_cards) + ' su ' + p.sub_matches;
         t += '</span>';
         if (p.absent) t += ' <span class="cards-absent-badge">' + esc(p.absent_reason || 'Assente') + '</span>';
+        else if (p.doubtful) t += ' <span class="cards-absent-badge" title="' + esc(p.doubtful) + '">⚠ In dubbio</span>';
         else if (p.lineup_status === 'starter') t += ' <span class="lineup-badge lineup-starter">TITOLARE</span>';
         else if (p.lineup_status === 'bench') t += ' <span class="lineup-badge lineup-bench">PANCHINA</span>';
         else if (p.lineup_status === 'out') t += ' <span class="lineup-badge lineup-out">FUORI ROSA</span>';
@@ -102,6 +103,7 @@
         const a = x.players[0], b = x.players[1];
         let warn = '';
         if (a.absent || b.absent || a.lineup_status === 'out' || b.lineup_status === 'out') warn = 'Uno dei due non è disponibile per la prossima partita.';
+        else if (a.doubtful || b.doubtful) warn = 'Uno dei due è in dubbio per la prossima partita.';
         else if (a.lineup_status === 'starter' && b.lineup_status === 'starter') warn = 'Partono tutti e due titolari: non possono darsi il cambio.';
         else if (a.lineup_status === 'bench' && b.lineup_status === 'bench') warn = 'Sono tutti e due in panchina.';
         const next = x.next ? esc(x.next.home) + ' - ' + esc(x.next.away) + ', ' + when(x.next.date) : 'Prossima partita non in calendario';

@@ -686,6 +686,14 @@ class RosterManager:
             
         from scraper.injuries import get_injured_by_team
         inj_data = get_injured_by_team(league_key)
+        try:  # assenti Sofascore della prossima partita (più aggiornati di Transfermarkt)
+            from scraper.sofascore_missing import get_missing_by_team
+            for team_low, players in get_missing_by_team(league_key).items():
+                inj_data[team_low] = [{"player": p["player"], "injury": p["reason"]}
+                                      for p in players if p.get("status") != "doubtful"
+                                      and not p["reason"].startswith("Squalifica")] + inj_data.get(team_low, [])
+        except Exception as e:
+            logger.warning("Rosa, assenti Sofascore non letti: %s", e)
         team_details = self.get_team_details(team_id)
         if not team_details:
             # Fallback for Sofascore team IDs (>= 900000): look up name from DB

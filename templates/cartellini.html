@@ -249,6 +249,9 @@ function _formatDate(isoStr) {
                                 absentBadge = ' <span class="cards-absent-badge absent-other">❌ ' + (p.absent_reason || 'ASSENTE') + '</span>';
                             }
                         }
+                        if (!p.absent && p.doubtful) {
+                            absentBadge = ' <span class="cards-absent-badge absent-other" title="' + String(p.doubtful).replace(/"/g, '&quot;') + '">⚠ IN DUBBIO</span>';
+                        }
                         // Lineup status badge (from worker lineup cache)
                         var lineupBadge = '';
                         if (p.lineup_status === 'bench') {

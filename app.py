@@ -1603,6 +1603,17 @@ def api_rigori(league_key):
         except Exception:
             pass
 
+        # Sofascore: assenti della prossima partita (i dubbi non bastano per escludere un rigorista)
+        ss_absent: dict[str, list[tuple[str, str]]] = {}
+        try:
+            from scraper.sofascore_missing import get_missing_by_team
+            for lk in keys_to_check:
+                for team_low, players in get_missing_by_team(lk).items():
+                    ss_absent.setdefault(team_low, []).extend(
+                        (p["player"].lower(), p["reason"]) for p in players if p.get("status") != "doubtful")
+        except Exception as e:
+            logger.warning("Rigori, assenti Sofascore non letti: %s", e)
+
         # Source 3: Dashboard absentees (by team name)
         db_absent: dict[str, list[tuple[str, str]]] = {}
         for m in _state.get("matches", []):
@@ -1624,9 +1635,9 @@ def api_rigori(league_key):
             check_list: list[tuple[str, str]] = []
             if team_id and team_id in fd_suspended:
                 check_list.extend(fd_suspended[team_id])
-            for source in (tm_injured, db_absent):
+            for source in (ss_absent, tm_injured, db_absent):
                 for akey, alist in source.items():
-                    if akey in team_low or team_low in akey:
+                    if akey == team_low or akey in team_low or team_low in akey:
                         check_list.extend(alist)
                         break
 
@@ -1748,8 +1759,9 @@ def api_multipla(league_key):
                     add_card_odds(cards_matches, league_key, ODDS_API_KEY)
                 except Exception as e:
                     logger.warning("Multipla: quote cartellini non aggiunte: %s", e)
+                _mark_absent_players(cards_matches, league_key)
                 for match in cards_matches:
-                    for p in match.get("top_picks", [])[:3]:
+                    for p in [x for x in match.get("top_picks", []) if _available(x)][:3]:
                         if p["probability"] >= 22:  # probabilità corrette: i più a rischio stanno fra 22 e 35
                             diff_flag = " ⚠DIFF" if p.get("diffidato") else ""
                             all_picks.append({
@@ -1777,8 +1789,9 @@ def api_multipla(league_key):
                     add_scorer_odds(scorer_matches, league_key, ODDS_API_KEY, cache_only=True)
                 except Exception as e:
                     logger.warning("Multipla: quote marcatori non aggiunte: %s", e)
+                _mark_absent_players(scorer_matches, league_key)
                 for match in scorer_matches:
-                    for p in match.get("top_picks", [])[:2]:
+                    for p in [x for x in match.get("top_picks", []) if _available(x)][:2]:
                         if p["probability"] >= 25:
                             all_picks.append({
                                 "source": "marcatori",
@@ -1928,6 +1941,11 @@ def api_multipla(league_key):
         return jsonify({"success": False, "error": str(e)})
 
 
+def _available(pick) -> bool:
+    """Giocatore utilizzabile in una schedina: non assente, non in dubbio, non in panchina o fuori."""
+    return not (pick.get("absent") or pick.get("doubtful") or pick.get("lineup_status") in ("bench", "out"))
+
+
 def _mark_absent_players(matches_data, league_key: str = ""):
     """Cross-check player names in top_picks against:
     1. Football-Data.org: yellow-card suspensions and red-card bans (all 11 leagues)
@@ -1991,6 +2009,16 @@ def _mark_absent_players(matches_data, league_key: str = ""):
                 (a["player"].lower(), a.get("reason", "Assente"))
             )
 
+    # ── Source 0: Sofascore, assenti e dubbi della prossima partita (file del worker) ──
+    ss_missing: dict[str, list[dict]] = {}
+    if league_key:
+        try:
+            from scraper.sofascore_missing import get_missing_by_team
+            for lk in (LEAGUE_KEYS_ALL if league_key == "top10" else [league_key]):
+                ss_missing.update(get_missing_by_team(lk))
+        except Exception as e:
+            logger.warning("Assenti Sofascore non letti: %s", e)
+
     # ── Apply to picks ──
     def _fuzzy_player_match(player_low: str, absent_name: str) -> bool:
         if absent_name in player_low or player_low in absent_name:
@@ -2023,10 +2051,24 @@ def _mark_absent_players(matches_data, league_key: str = ""):
             elif akey in away_low or away_low in akey:
                 away_db_absent = alist
 
+        home_ss = ss_missing.get(home_low, [])
+        away_ss = ss_missing.get(away_low, [])
+
         for pick in match_data.get("top_picks", []):
             player_low = pick.get("player", "").lower()
             team_id = pick.get("team_id")
             is_home = pick.get("is_home", False)
+
+            # Sofascore: chi è segnato assente non gioca, chi è in dubbio si segnala
+            from scraper.sofascore_details import _norm_person
+            for mp in (home_ss if is_home else away_ss):
+                if _fuzzy_player_match(_norm_person(pick.get("player", "")), _norm_person(mp["player"])):
+                    if mp.get("status") == "doubtful":
+                        pick["doubtful"] = mp["reason"]
+                    else:
+                        pick["absent"] = True
+                        pick["absent_reason"] = mp["reason"]
+                    break
 
             # Check FD.org suspensions (by team_id — exact match)
             if team_id and team_id in fd_suspended:
@@ -2188,7 +2230,8 @@ def api_marcatori(league_key):
         # Cross-check marcatori con squalificati (FD.org) + assenti (Dashboard)
         _mark_absent_players(matches_out, league_key)
 
-        return jsonify({"success": True, "data": matches_out})
+        return jsonify({"success": True, "data": matches_out,
+                        "injuries_warning": _injuries_warning(league_key)})
     except Exception as e:
         logger.error(f"Errore analisi marcatori: {e}")
         return jsonify({"success": False, "error": str(e)})
@@ -2876,15 +2919,20 @@ def cartellini_page():
 
 
 def _injuries_warning(league_key):
-    """Avviso se la lista infortuni di Transfermarkt è vecchia o manca."""
+    """Avviso se mancano dati freschi sugli infortuni sia da Sofascore sia da Transfermarkt."""
     from scraper.injuries import injuries_age, MAX_STALE, TRANSFERMARKT_LEAGUES
+    from scraper.sofascore_missing import missing_age, MAX_AGE
+
+    def stale(k):
+        tm, ss = injuries_age(k), missing_age(k)
+        return (tm is None or tm > MAX_STALE) and (ss is None or ss > MAX_AGE)
+
     keys = LEAGUE_KEYS_ALL if league_key == "top10" else [league_key]
-    old = [LEAGUE_DISPLAY_NAMES.get(k, k) for k in keys if TRANSFERMARKT_LEAGUES.get(k)
-           and (injuries_age(k) is None or injuries_age(k) > MAX_STALE)]
+    old = [LEAGUE_DISPLAY_NAMES.get(k, k) for k in keys if TRANSFERMARKT_LEAGUES.get(k) and stale(k)]
     if not old:
         return None
-    return ("Infortuni non aggiornati (" + ", ".join(old) + "): Transfermarkt non risponde, "
-            "gli infortunati non sono segnati. Controlla gli assenti prima di giocare.")
+    return ("Infortuni non aggiornati (" + ", ".join(old) + "): gli infortunati potrebbero non essere "
+            "segnati. Controlla gli assenti prima di giocare.")
 
 
 @app.route("/api/cartellini/<league_key>")

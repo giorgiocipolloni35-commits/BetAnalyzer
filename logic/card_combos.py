@@ -15,7 +15,7 @@ CANDIDATES = 3  # i più a rischio di ogni squadra
 
 
 def _usable(p):
-    if p.get("absent") or p.get("lineup_status") in ("bench", "out"):
+    if p.get("absent") or p.get("doubtful") or p.get("lineup_status") in ("bench", "out"):
         return False
     if (p.get("position") or "").lower() in ("goalkeeper", "portiere", "por"):
         return False
