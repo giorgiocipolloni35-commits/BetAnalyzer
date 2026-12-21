@@ -12,7 +12,7 @@ import json
 import unicodedata
 import re
 
-from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES, CACHE_DIR, latest_teams
+from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES, CACHE_DIR, latest_teams, still_in_team as _still_in_team
 from logic.match_importance import detect_derby
 from logic.referees import multiplier as long_referee_multiplier
 
@@ -125,7 +125,8 @@ class CardAnalyzer:
         cache = in_calendar_order(cache, code)
 
         # Build player stats
-        player_stats = self._build_player_stats(cache, current_ids)
+        from scraper.sofascore_missing import current_squads
+        player_stats = self._build_player_stats(cache, current_ids, current_squads(league_key))
 
         # Media gialli per giocatore a partita nella lega: è il punto verso cui
         # si "tirano" le medie dei giocatori con poche partite
@@ -588,7 +589,7 @@ class CardAnalyzer:
     PREV_SEASON_WEIGHT = 0.5
 
     @staticmethod
-    def _build_player_stats(cache: dict, current_ids: set = None) -> dict:
+    def _build_player_stats(cache: dict, current_ids: set = None, squads: dict = None) -> dict:
         """Build per-player yellow card stats from cache.
 
         B1 FIX: Also registers players from lineups/subs who have 0 yellows,
@@ -809,9 +810,9 @@ class CardAnalyzer:
             if match:
                 resolved_names[fd_low] = match
 
-        # Chi quest'anno non ha mai giocato né è stato convocato (andato via in estate,
-        # es. Leão al Galatasaray) non va mostrato con la squadra della stagione scorsa.
-        # Solo dopo le prime giornate: a inizio stagione quasi nessuno ha ancora giocato.
+        # Chi è andato via (es. Leão al Galatasaray) non va mostrato con la squadra della
+        # stagione scorsa: vale la rosa attuale di Sofascore; senza rose, chi quest'anno non
+        # ha mai giocato né è stato convocato, dopo le prime giornate.
         season_started = sum(1 for mid in cache if is_cur(mid)) >= 30
 
         result = {}
@@ -820,7 +821,7 @@ class CardAnalyzer:
             # Skip players without a team (can't assign to anyone)
             if tid is None:
                 continue
-            if season_started and pid not in seen_cur:
+            if not _still_in_team(data["player"], tid, pid, squads, seen_cur, season_started):
                 continue
             p_name_lower = data["player"].lower()
             if p_name_lower == "?":

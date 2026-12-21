@@ -193,6 +193,18 @@ def penalties_awarded(detail: dict) -> list:
     return [dict(g, scored=True) for g in detail.get("goals", []) if g.get("type") == "PENALTY"]
 
 
+def still_in_team(name, team_id, pid, squads, seen_cur, season_started) -> bool:
+    """Il giocatore fa ancora parte della squadra? Con la rosa attuale di Sofascore
+    (squads: {id squadra: nomi}) decide la rosa, così resta anche chi è in rosa ma
+    non gioca; senza rosa per quella squadra, basta essere comparso quest'anno
+    (in campo, in panchina, nei cambi o nei cartellini), dopo le prime giornate."""
+    squad = (squads or {}).get(team_id)
+    if squad:
+        from scraper.sofascore_missing import in_squad
+        return in_squad(name, squad)
+    return not season_started or pid in seen_cur
+
+
 def latest_teams(cache: dict, current_ids: set = None) -> tuple[dict, set]:
     """Squadra di ogni giocatore nella sua partita più recente: (id → squadra,
     id di chi ha giocato o è stato convocato nella stagione in corso).

@@ -6,7 +6,7 @@ Crosses player scoring rate with opponent defense weakness to find value picks.
 """
 
 import logging
-from scraper.penalties import PenaltyAnalyzer, penalties_awarded, latest_teams, LEAGUE_CODES
+from scraper.penalties import PenaltyAnalyzer, penalties_awarded, latest_teams, LEAGUE_CODES, still_in_team as _still_in_team
 from scraper.cards import _load_tm_positions, _normalize_name
 
 logger = logging.getLogger(__name__)
@@ -75,7 +75,8 @@ class ScorerAnalyzer:
             return current_ids is None or str(mid) in current_ids
 
         # Build player goal stats
-        player_stats = self._build_player_goal_stats(cache, current_ids)
+        from scraper.sofascore_missing import current_squads
+        player_stats = self._build_player_goal_stats(cache, current_ids, current_squads(league_key))
 
         # Build player positions
         player_positions = self.pa._build_player_positions(cache)
@@ -413,7 +414,7 @@ class ScorerAnalyzer:
         return {"matches": match_results}
 
     @staticmethod
-    def _build_player_goal_stats(cache: dict, current_ids: set = None) -> dict:
+    def _build_player_goal_stats(cache: dict, current_ids: set = None, squads: dict = None) -> dict:
         """Build per-player goal stats from cache.
         Excludes OWN_GOAL type.
 
@@ -554,16 +555,16 @@ class ScorerAnalyzer:
             if match:
                 resolved_names[fd_low] = match
 
-        # Chi quest'anno non ha mai giocato né è stato convocato (andato via in estate,
-        # es. Leão al Galatasaray) non va mostrato con la squadra della stagione scorsa.
-        # Solo dopo le prime giornate: a inizio stagione quasi nessuno ha ancora giocato.
+        # Chi è andato via (es. Leão al Galatasaray) non va mostrato con la squadra della
+        # stagione scorsa: vale la rosa attuale di Sofascore; senza rose, chi quest'anno non
+        # ha mai giocato né è stato convocato, dopo le prime giornate.
         season_started = sum(1 for mid in cache if is_cur(mid)) >= 30
 
         result = {}
         for sid, data in players.items():
-            if season_started and sid not in seen_cur:
-                continue
             tid = data["team_id"]
+            if not _still_in_team(data["player"], team_now.get(sid, tid), sid, squads, seen_cur, season_started):
+                continue
             p_name_lower = data["player"].lower()
 
             # Use real apps from DB (bridged by name) if available

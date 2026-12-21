@@ -1065,8 +1065,17 @@ class BetAnalyzerWorker:
         except Exception as e:
             logger.warning(f"Correzione quote cartellini non riuscita: {e}")
 
-        last_missing = 0.0
+        last_missing = last_squads = 0.0
         while True:
+            # Rose attuali da Sofascore: chi è andato via non compare più con la vecchia squadra
+            try:
+                from scraper.sofascore_missing import refresh_squads, SQUADS_REFRESH_EVERY
+                if time.time() - last_squads > SQUADS_REFRESH_EVERY:
+                    last_squads = time.time()
+                    refresh_squads()
+            except Exception as e:
+                logger.warning(f"Rose Sofascore non aggiornate: {e}")
+
             # Assenti delle prossime partite da Sofascore, per tutte le pagine del sito
             # (anche con il worker disabilitato: servono a Cartellini, Marcatori, Rigori...)
             try:

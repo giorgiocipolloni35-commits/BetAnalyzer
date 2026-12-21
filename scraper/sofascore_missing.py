@@ -113,3 +113,105 @@ def get_missing_by_team(league_key: str) -> dict[str, list[dict]]:
     except Exception as e:
         logger.debug("Nomi squadre Sofascore non abbinati per %s: %s", league_key, e)
     return {names.get(t, t).lower(): players for t, players in teams.items()}
+
+
+# ── Rose attuali (stagione in corso) ──────────────────────────────────────────
+SQUADS_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "sofascore_squads.json")
+SQUADS_REFRESH_EVERY = 24 * 3600
+SQUADS_MAX_AGE = 4 * 86400   # oltre: si torna alla regola "ha giocato quest'anno"
+
+
+def norm_name(name: str) -> str:
+    import re
+    from scraper.sofascore_details import _strip_accents
+    n = _strip_accents(name or "").lower().replace("'", "").replace("\u2019", "")
+    return " ".join(re.sub(r"[-.]", " ", n).split())
+
+
+def in_squad(name: str, squad) -> bool:
+    """Il giocatore è nella rosa? Nome uguale o contenuto, oppure stesso cognome.
+    Il nome di battesimo da solo non basta (Evan Ferguson non è Evan Ndicka)."""
+    n = norm_name(name)
+    toks = n.split()
+    if not toks:
+        return True
+    for s in squad:
+        if n == s or n in s or s in n:
+            return True
+        st = s.split()
+        if not st:
+            continue
+        if len(toks[-1]) >= 3 and toks[-1] in st:   # il suo cognome nel nome della rosa
+            return True
+        if len(st[-1]) >= 4 and st[-1] in toks:     # il cognome della rosa nel suo nome
+            return True
+    return False
+
+
+def refresh_squads(codes=None) -> dict:
+    """Rose di tutte le squadre dei campionati, da Sofascore. Un campionato che
+    non risponde tiene la rosa del giro precedente."""
+    from scraper.sofascore_details import SS_TOURNAMENTS, _ss_get, current_season_id
+    try:
+        with open(SQUADS_PATH) as f:
+            leagues = json.load(f).get("leagues") or {}
+    except (OSError, ValueError):
+        leagues = {}
+    for code, tournament in SS_TOURNAMENTS.items():
+        if (codes and code not in codes) or code == "CL":
+            continue  # in Champions le rose sono quelle dei campionati
+        try:
+            season = current_season_id(tournament)
+            if not season:
+                continue
+            ids = {}
+            for page in ("next/0", "last/0"):
+                for e in (_ss_get(f"/unique-tournament/{tournament}/season/{season}/events/{page}") or {}).get("events", []):
+                    for side in ("homeTeam", "awayTeam"):
+                        ids[e[side]["name"]] = e[side]["id"]
+            teams = {}
+            for name, tid in ids.items():
+                players = (_ss_get(f"/team/{tid}/players") or {}).get("players", [])
+                names = set()
+                for p in players:
+                    pl = p.get("player") or {}
+                    for k in ("name", "shortName"):
+                        if pl.get(k):
+                            names.add(norm_name(pl[k]))
+                if names:
+                    teams[name] = sorted(names)
+            if teams:
+                leagues[code] = {"updated": time.time(), "teams": teams}
+                logger.info("Rose Sofascore %s: %d squadre", code, len(teams))
+        except Exception as e:
+            logger.warning("Rose Sofascore %s non aggiornate: %s", code, e)
+    out = {"updated": time.time(), "leagues": leagues}
+    tmp = SQUADS_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(out, f, ensure_ascii=False)
+    os.replace(tmp, SQUADS_PATH)
+    return out
+
+
+def current_squads(league_key: str) -> dict:
+    """{id squadra football-data: [nomi della rosa attuale]}. Vuoto se le rose
+    mancano o sono vecchie: allora vale la regola delle presenze."""
+    from scraper.penalties import LEAGUE_CODES
+    code = LEAGUE_CODES.get(league_key)
+    try:
+        with open(SQUADS_PATH) as f:
+            entry = (json.load(f).get("leagues") or {}).get(code or "")
+    except (OSError, ValueError):
+        return {}
+    if not entry or time.time() - entry.get("updated", 0) > SQUADS_MAX_AGE:
+        return {}
+    try:
+        from scraper.injuries import map_tm_teams
+        from scraper.standings import load_standings
+        standings = load_standings(code)
+        by_name = {t["name"]: int(tid) for tid, t in standings.items() if t.get("name")}
+        names = map_tm_teams(entry["teams"].keys(), by_name.keys())
+    except Exception as e:
+        logger.debug("Rose Sofascore non abbinate per %s: %s", league_key, e)
+        return {}
+    return {by_name[fd]: entry["teams"][ss] for ss, fd in names.items()}
