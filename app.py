@@ -1233,39 +1233,13 @@ def stats_page():
 
 @app.route("/api/settle", methods=["POST", "GET"])
 def api_settle():
-    from db.database import get_unsettled_predictions, settle_prediction, determine_result
-    from scraper.sportmonks import SportmonksClient
-    import json as _json
-
     if not FOOTBALL_DATA_KEY:
         return jsonify({"success": False, "error": "FOOTBALL_DATA_API_KEY necessaria per il settling"})
-
-    sm = SportmonksClient(cache_minutes=CACHE_MINUTES)
-    unsettled = get_unsettled_predictions()
-    settled_count = 0
-
-    for pred in unsettled:
-        try:
-            match_data = _json.loads(pred["match_data"])
-            home_id = match_data.get("home_id")
-            if not home_id:
-                continue
-
-            results = sm.get_last_results(home_id, limit=5)
-            for r in results:
-                if pred["away_team"].lower() in r["text"].lower():
-                    score_match = re.search(r'(\d+)-(\d+)', r["text"])
-                    if score_match:
-                        h_goals = int(score_match.group(1))
-                        a_goals = int(score_match.group(2))
-                        result = determine_result(pred["market"], h_goals, a_goals)
-                        settle_prediction(pred["id"], result)
-                        settled_count += 1
-                        break
-        except Exception as e:
-            logger.error(f"Errore settling prediction #{pred['id']}: {e}")
-
-    logger.info(f"Settling completato: {settled_count} predictions aggiornate")
+    from logic.backtest import settle_predictions
+    try:
+        settle_predictions()
+    except Exception as e:
+        logger.error(f"Chiusura consigli non riuscita: {e}")
     return redirect(url_for("stats_page"))
 
 

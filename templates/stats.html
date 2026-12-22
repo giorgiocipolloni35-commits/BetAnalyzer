@@ -6,11 +6,11 @@
     <div class="stats-header-row">
         <div>
             <h1 class="page-title">Statistiche</h1>
-            <p class="page-subtitle">Track record delle tue predictions</p>
+            <p class="page-subtitle">Com'è andata con i consigli della Dashboard: 1 unità su ognuno. Lo stesso consiglio conta una volta sola, con l'ultima quota.</p>
         </div>
         <form action="/api/settle" method="POST" style="display:inline;">
             <button type="submit" class="btn-settle" {% if stats.unsettled == 0 %}disabled{% endif %}>
-                Aggiorna Risultati ({{ stats.unsettled }} pending)
+                Aggiorna risultati ({{ stats.unsettled }} da chiudere)
             </button>
         </form>
     </div>
@@ -18,7 +18,7 @@
     <div class="stats-cards">
         <div class="stat-card">
             <span class="stat-card-num">{{ stats.total }}</span>
-            <span class="stat-card-label">Predictions Totali</span>
+            <span class="stat-card-label">Consigli totali</span>
         </div>
         <div class="stat-card">
             <span class="stat-card-num">{{ stats.settled }}</span>

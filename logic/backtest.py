@@ -85,8 +85,8 @@ class _Finder:
                 self.caches[code] = {}
         return self.caches[code]
 
-    def find(self, home, away, league, kickoff):
-        """(codice, partita) oppure None."""
+    def find(self, home, away, league, kickoff, only=None):
+        """(codice, partita) oppure None. only: cerca solo in quel campionato (codice)."""
         from scraper.penalties import LEAGUE_CODES
         from scraper.sofascore_details import _team_similarity
         best, best_sim = None, 0.0
@@ -94,7 +94,7 @@ class _Finder:
         hint = (league or "").lower().replace(" ", "_")
         ordered = sorted(LEAGUE_CODES.items(), key=lambda kv: not (hint and hint in kv[0]))
         for league_key, code in ordered:
-            if code == "WC":
+            if code == "WC" or (only and code != only):
                 continue
             # Partite di prima dell'inizio stagione: lista della stagione precedente
             start = self.season_start(code)
@@ -186,6 +186,44 @@ def settle_pending(pa=None, fetch_details=False):
     return settled
 
 
+def settle_predictions(pa=None):
+    """Chiude i consigli della Dashboard (pagina Statistiche) coi risultati di football-data.
+    Prima usava Sportmonks, che non è più disponibile: restavano aperti per sempre."""
+    from db.database import _get_conn, determine_result, reopen_wrong_settlements
+    reopened = reopen_wrong_settlements()
+    if reopened:
+        logger.info(f"Consigli: {reopened} chiusi per errore come persi, da ricontrollare")
+    conn = _get_conn()
+    rows = conn.execute("""SELECT id, home_team, away_team, league, match_date, market
+                           FROM predictions WHERE result IS NULL""").fetchall()
+    conn.close()
+    now = datetime.now(timezone.utc)
+    by_match = defaultdict(list)
+    for r in rows:
+        kickoff = _parse_dt(r["match_date"])
+        # Superliga e Premiership non sono su football-data: restano aperti
+        if kickoff and kickoff < now - timedelta(hours=3) and r["league"] in PREDICTION_LEAGUES:
+            by_match[(r["home_team"], r["away_team"], r["league"], r["match_date"])].append(r)
+    finder, updates = _Finder(pa), []
+    for (home, away, league, date), preds in by_match.items():
+        found = finder.find(home, away, league, _parse_dt(date), only=PREDICTION_LEAGUES[league])
+        ft = ((found[1].get("score") or {}).get("fullTime") or {}) if found else {}
+        if ft.get("home") is None or ft.get("away") is None:
+            continue
+        for p in preds:
+            result = determine_result(p["market"], ft["home"], ft["away"])
+            if result:
+                updates.append((result, now.strftime("%Y-%m-%dT%H:%M:%SZ"), p["id"]))
+    if updates:
+        conn = _get_conn()
+        conn.executemany("UPDATE predictions SET result = ?, settled_at = ? WHERE id = ?", updates)
+        conn.commit()
+        conn.close()
+    logger.info(f"Consigli: chiusi {len(updates)} su {len(rows)} aperti")
+    return len(updates)
+
+
+PREDICTION_LEAGUES = {"Serie A": "SA", "Premier League": "PL", "La Liga": "PD", "Bundesliga": "BL1", "Ligue 1": "FL1"}
 RESULT_MARKETS = {"1": "1", "X": "X", "2": "2", "over25": "OVER 2.5", "under25": "UNDER 2.5", "gg": "GG", "ng": "NG"}
 
 

@@ -1341,66 +1341,88 @@ def settle_prediction(prediction_id: int, result: str):
     conn.close()
 
 
-def determine_result(market: str, home_goals: int, away_goals: int) -> str:
+def determine_result(market: str, home_goals: int, away_goals: int):
+    """'W' o 'L'; None se il mercato non si riconosce (prima diventava una perdita)."""
     total = home_goals + away_goals
-    market = market.upper()
-    if market == "1":
-        return "W" if home_goals > away_goals else "L"
-    elif market == "X":
-        return "W" if home_goals == away_goals else "L"
-    elif market == "2":
-        return "W" if away_goals > home_goals else "L"
-    elif market == "OVER 2.5":
-        return "W" if total > 2.5 else "L"
-    elif market == "UNDER 2.5":
-        return "W" if total < 2.5 else "L"
-    elif market == "GG":
-        return "W" if home_goals > 0 and away_goals > 0 else "L"
-    elif market == "NG":
-        return "W" if home_goals == 0 or away_goals == 0 else "L"
-    return "L"
+    market = " ".join((market or "").upper().split())
+    outcome = "1" if home_goals > away_goals else "2" if away_goals > home_goals else "X"
+    if market in ("1", "X", "2", "1X", "X2", "12"):
+        won = outcome in market
+    elif re.fullmatch(r"(OVER|UNDER) \d+[.,]5", market):
+        kind, line = market.split()
+        line = float(line.replace(",", "."))
+        won = total > line if kind == "OVER" else total < line
+    elif market in ("GG", "NG"):
+        won = (home_goals > 0 and away_goals > 0) == (market == "GG")
+    else:
+        return None
+    return "W" if won else "L"
+
+
+def reopen_wrong_settlements() -> int:
+    """Fino al 22/12/2026 doppie chance, Over 1,5 e Over/Under 3,5 venivano chiusi sempre come
+    persi: tornano da chiudere. Si fa una volta sola. Nessuna riga viene cancellata."""
+    if get_worker_setting("predictions_reopened", "") == "1":
+        return 0
+    conn = _get_conn()
+    try:
+        n = conn.execute("""UPDATE predictions SET result = NULL, settled_at = NULL
+                            WHERE result = 'L' AND UPPER(market) NOT IN
+                                  ('1', 'X', '2', 'OVER 2.5', 'UNDER 2.5', 'GG', 'NG')""").rowcount
+        conn.commit()
+    finally:
+        conn.close()
+    save_worker_setting("predictions_reopened", "1")
+    return n
+
+
+# Lo stesso consiglio veniva salvato a ogni scansione: conta una volta, con l'ultima quota.
+# Senza una quota vera (0) non si può calcolare un guadagno, quindi non conta.
+_REAL_PREDICTIONS = """(SELECT * FROM predictions WHERE id IN (
+    SELECT MAX(id) FROM predictions WHERE odds_value > 1
+    GROUP BY home_team, away_team, SUBSTR(match_date, 1, 10), market))"""
 
 
 def get_stats() -> dict:
     conn = _get_conn()
 
-    totals = conn.execute("""
+    totals = conn.execute(f"""
         SELECT
             COUNT(*) as total,
             SUM(CASE WHEN result IS NOT NULL THEN 1 ELSE 0 END) as settled,
             SUM(CASE WHEN result = 'W' THEN 1 ELSE 0 END) as wins,
             SUM(CASE WHEN result = 'L' THEN 1 ELSE 0 END) as losses,
             SUM(CASE WHEN result = 'W' THEN odds_value - 1 WHEN result = 'L' THEN -1 ELSE 0 END) as profit
-        FROM predictions
+        FROM {_REAL_PREDICTIONS}
     """).fetchone()
 
-    by_market = conn.execute("""
+    by_market = conn.execute(f"""
         SELECT market,
             COUNT(*) as total,
             SUM(CASE WHEN result = 'W' THEN 1 ELSE 0 END) as wins,
             SUM(CASE WHEN result IS NOT NULL THEN 1 ELSE 0 END) as settled,
             SUM(CASE WHEN result = 'W' THEN odds_value - 1 WHEN result = 'L' THEN -1 ELSE 0 END) as profit
-        FROM predictions
+        FROM {_REAL_PREDICTIONS}
         WHERE result IS NOT NULL
         GROUP BY market
         ORDER BY wins DESC
     """).fetchall()
 
-    by_league = conn.execute("""
+    by_league = conn.execute(f"""
         SELECT league,
             COUNT(*) as total,
             SUM(CASE WHEN result = 'W' THEN 1 ELSE 0 END) as wins,
             SUM(CASE WHEN result IS NOT NULL THEN 1 ELSE 0 END) as settled,
             SUM(CASE WHEN result = 'W' THEN odds_value - 1 WHEN result = 'L' THEN -1 ELSE 0 END) as profit
-        FROM predictions
+        FROM {_REAL_PREDICTIONS}
         WHERE result IS NOT NULL
         GROUP BY league
     """).fetchall()
 
-    recent = conn.execute("""
+    recent = conn.execute(f"""
         SELECT match_date, home_team, away_team, league, market,
                odds_value, ev_pct, result, bookmaker
-        FROM predictions
+        FROM {_REAL_PREDICTIONS}
         ORDER BY match_date DESC
         LIMIT 30
     """).fetchall()

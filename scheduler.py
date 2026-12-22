@@ -143,6 +143,11 @@ def run_nightly():
     except Exception as e:
         logger.error(f"Chiusura giocate cartellini error: {e}")
     try:
+        from logic.backtest import settle_predictions
+        settle_predictions()
+    except Exception as e:
+        logger.error(f"Chiusura consigli error: {e}")
+    try:
         from logic.backtest import settle_single_bets
         settle_single_bets()
     except Exception as e:
