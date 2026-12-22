@@ -6,6 +6,7 @@ Crosses player scoring rate with opponent defense weakness to find value picks.
 """
 
 import logging
+import math
 from scraper.penalties import PenaltyAnalyzer, penalties_awarded, latest_teams, LEAGUE_CODES, still_in_team as _still_in_team
 from scraper.cards import _load_tm_positions, _normalize_name
 
@@ -43,6 +44,59 @@ def _fuzzy_name_match(fd_name: str, sm_names: dict) -> Optional[str]:
     return None
 
 
+# ── Modello dei marcatori (22/12/2026) ──
+# Probabilità che un TITOLARE segni almeno un gol: gol, tiri e xG per 90 minuti in parti uguali,
+# tirati verso la media del ruolo quando i minuti sono pochi, per i minuti che gioca di solito
+# quando parte, per i gol attesi della sua squadra in quella partita (dalle quote, se ci sono).
+# Misurato su 10.220 titolari di cinque campionati (stagione 2026/27), ogni campionato stimato
+# senza guardarlo: quando dice 40-50% succede il 45% (prima il 35%), oltre il 50% ancora un po'
+# ottimista (61% contro 54%, 65 casi). Il primo nome della lista segna il 37%.
+# Provati e tolti perché non aiutano: astinenza, arbitro, falli subiti, rigorista a parte.
+ROLE_RATES = {"D": (0.035, 0.45, 0.04), "M": (0.10, 1.1, 0.09), "F": (0.33, 2.4, 0.31)}  # gol, tiri, xG per 90'
+PRIOR_GOALS, PRIOR_SHOTS, PRIOR_PREV = 16, 4, 12  # partite intere "di ruolo" aggiunte
+START_MINUTES = 78
+TEAM_POWER, SCALE, CURVE = 0.7, 0.82, 0.9
+# Quota minima: 5% sopra la quota giusta, perché la stima non è perfetta
+MIN_ODDS_MARGIN = 1.05
+
+
+DB_LEAGUES = {
+    "england_premier_league": "premier_league", "italy_serie_a": "serie_a", "spain_la_liga": "la_liga",
+    "germany_bundesliga": "bundesliga", "france_ligue_1": "ligue_1", "netherlands_eredivisie": "eredivisie",
+    "england_championship": "championship", "portugal_primeira_liga": "primeira_liga",
+    "brazil_serie_a": "brasileirao",
+}
+
+
+def _role(position):
+    p = (position or "").lower()
+    if "goalkeeper" in p:
+        return None
+    if "back" in p or "defence" in p or "defender" in p:
+        return "D"
+    if any(x in p for x in ("wing", "forward", "striker", "offence", "attacker")):
+        return "F"
+    return "M"
+
+
+def goal_probability(p, position, team_goals, league_goals):
+    """p: goals, min90, goals_prev, min90_prev, shots, xg, stats_min90, starts, start_minutes."""
+    role = _role(position)
+    if role is None:
+        return 0.0
+    g_role, s_role, x_role = ROLE_RATES[role]
+    # la stagione scorsa, tirata verso il ruolo, è il punto di partenza di quest'anno
+    base = (p["goals_prev"] + g_role * PRIOR_PREV) / (p["min90_prev"] + PRIOR_PREV)
+    rates = [(p["goals"] + base * PRIOR_GOALS) / (p["min90"] + PRIOR_GOALS)]
+    n = p.get("stats_min90") or 0
+    for value, mean in ((p.get("shots"), s_role), (p.get("xg"), x_role)):
+        if n and value is not None:
+            rates.append((value * g_role / mean + base * PRIOR_SHOTS) / (n + PRIOR_SHOTS))
+    minutes = (p["start_minutes"] + START_MINUTES * 3) / (p["starts"] + 3) / 90
+    mu = sum(rates) / len(rates) * minutes * (team_goals / league_goals) ** TEAM_POWER
+    return 1 - math.exp(-SCALE * mu ** CURVE)
+
+
 class ScorerAnalyzer:
 
     def __init__(self, api_key: str):
@@ -76,7 +130,9 @@ class ScorerAnalyzer:
 
         # Build player goal stats
         from scraper.sofascore_missing import current_squads
-        player_stats = self._build_player_goal_stats(cache, current_ids, current_squads(league_key))
+        player_stats = self._build_player_goal_stats(cache, current_ids, current_squads(league_key),
+                                                       DB_LEAGUES.get(league_key))
+        team_goals = self._team_goals(league_key)
 
         # Build player positions
         player_positions = self.pa._build_player_positions(cache)
@@ -195,6 +251,10 @@ class ScorerAnalyzer:
             home_scorers = self._get_team_scorers(player_stats, home_id)
             away_scorers = self._get_team_scorers(player_stats, away_id)
 
+            # Gol attesi delle due squadre in questa partita
+            expected = team_goals.get((home_id, away_id)) or (
+                league_avg_ga * 1.1 * home_def_mult, league_avg_ga * 0.9 * away_def_mult)
+
             picks = []
             for p in home_scorers + away_scorers:
                 # Campione minimo su due stagioni (a inizio stagione i titolari
@@ -202,130 +262,34 @@ class ScorerAnalyzer:
                 if p.get("matches_total", p["matches"]) < 5:
                     continue
 
-                raw_gpm = p["goals_per_match"]
                 is_home = p["team_id"] == home_id
 
-                # ════════════════════════════════════════════════
-                #  SCORER MODEL v2 — composite signals
-                # ════════════════════════════════════════════════
-
-                # Bayesian regression to league mean for small samples.
-                # K=8: with 8 appearances, 50/50 blend; with 30+, almost pure player rate.
-                K_REGRESS = 8
-                league_avg_gpm = league_avg_ga / 11  # avg goals per player ≈ team GA / 11
-                # Presenze "effettive": quest'anno + stagione scorsa a metà peso,
-                # coerenti con goals_per_match
-                n_matches = max(p.get("matches_eff", p["matches"]), 1)
-                base_prob = (raw_gpm * n_matches + league_avg_gpm * K_REGRESS) / (n_matches + K_REGRESS)
-
-                # MULT 1: Home advantage (+10% home, -5% away)
-                home_mult = 1.10 if is_home else 0.95
-
-                # MULT 2: Opponent defense weakness
-                def_mult = home_def_mult if is_home else away_def_mult
-
-                # MULT 3: Position weight (strikers > midfielders > defenders)
-                # Try TM detailed position first
+                # Ruolo: prima quello preciso di Transfermarkt
                 position = ""
                 player_name_s = p.get("player", "")
-                if player_name_s and self._tm_positions:
+                cache_pos = player_positions.get(p.get("player_id"), "")
+                # Un nome solo ("Vitinha") può essere di un altro: vale il ruolo della partita
+                if player_name_s and self._tm_positions and not (cache_pos and len(player_name_s.split()) < 2):
                     tm_key = _normalize_name(player_name_s)
                     tm_info = self._tm_positions.get(tm_key)
                     if tm_info:
                         position = tm_info.get("position", "")
                 # Fallback to FD generic position
                 if not position:
-                    pid = p.get("player_id")
-                    position = player_positions.get(pid, "") if pid else ""
-                # v2: detect set piece/penalty scorers — less position penalty
+                    position = cache_pos
+                # Rigorista (solo indicazione): conta quest'anno; se quest'anno non ha ancora
+                # tirato, vale la stagione scorsa. I suoi rigori sono già dentro gol e xG.
                 penalty_goals = p.get("penalty_goals", 0)
-                # Rigorista: conta quest'anno; se quest'anno non ha ancora tirato,
-                # vale l'indicazione della stagione scorsa
                 taker_pens = penalty_goals if penalty_goals > 0 else p.get("penalty_goals_prev", 0)
-                has_set_piece_goals = taker_pens > 0 or (
-                    position in ("Centre-Back", "Defence", "Left-Back", "Right-Back",
-                                 "Defensive Midfield", "Central Midfield", "Midfield")
-                    and (p["goals"] + p.get("goals_prev", 0)) >= 2  # scored 2+ → likely set piece specialist
-                )
-                pos_mult = self._position_scoring_mult(position, has_set_piece_goals)
+                is_penalty_taker = taker_pens >= 2 or (penalty_goals >= 1 and p.get("penalty_goals_prev", 0) >= 1)
 
-                # MULT 4: Drought penalty / hot streak bonus
-                # Smart drought: uses EFFECTIVE drought (estimated games played
-                # since last goal), not raw matchdays.  A player with 13 apps
-                # in 36 matchdays who hasn't scored in 17 matchdays was likely
-                # injured/suspended — effective drought ≈ 17 × (13/36) ≈ 6.
+                # Astinenza: solo informazione, non cambia la probabilità
                 drought_md = p.get("drought", 0)
                 total_team_m = team_match_count.get(p["team_id"], 0)
                 attendance_rate = min(1.0, p["matches"] / total_team_m) if total_team_m > 0 and p["matches"] > 0 else 1.0
                 eff_drought = round(drought_md * attendance_rate)
 
-                if eff_drought == 0:
-                    form_mult = 1.12   # scored last matchday → hot
-                elif eff_drought <= 2:
-                    form_mult = 1.05   # recent scorer
-                elif eff_drought <= 5:
-                    form_mult = 1.0    # neutral
-                elif eff_drought <= 8:
-                    form_mult = 0.90   # cooling off
-                else:
-                    form_mult = 0.80   # long drought → significant penalty
-
-                # MULT 5: Shots signal (more shots → more chances to score)
-                shots_mult = 1.0
-                spg = p.get("shots_per_game")
-                if spg is not None and spg > 0:
-                    # League top strikers: ~3 shots/game, average ~1.5
-                    if spg >= 2.5:
-                        shots_mult = 1.10
-                    elif spg >= 1.5:
-                        shots_mult = 1.05
-                    elif spg < 0.8:
-                        shots_mult = 0.90
-
-                # MULT 6: Penalty taker boost
-                # Players with 2+ penalty goals are likely designated penalty takers
-                penalty_mult = 1.0
-                is_penalty_taker = taker_pens >= 2 or (penalty_goals >= 1 and p.get("penalty_goals_prev", 0) >= 1)
-                if is_penalty_taker:
-                    penalty_mult = 1.15   # penalty takers have ~76% conversion → significant edge
-                elif taker_pens == 1:
-                    penalty_mult = 1.05   # might be backup taker
-
-                # MULT 7: Fouls drawn boost (players who win penalties for the team)
-                fouls_drawn_mult = 1.0
-                fdpg = p.get("fouls_drawn_per_game")
-                if fdpg is not None and fdpg >= 2.0:
-                    fouls_drawn_mult = 1.06   # draws lots of fouls → more penalty chances
-                elif fdpg is not None and fdpg >= 1.5:
-                    fouls_drawn_mult = 1.03
-
-                # MULT 8: Referee tendency (permissive ref → more flowing play → more goals)
-                ref_mult = 1.0
-                if match_referee and match_referee in ref_stats_map:
-                    rs = ref_stats_map[match_referee]
-                    if rs["matches"] >= 3:
-                        ref_cpm = (rs["yellows"] + rs["reds"]) / rs["matches"]
-                        # Bayesian smoothing with K=5
-                        eff_cpm = (ref_cpm * rs["matches"] + league_avg_cpm * 5) / (rs["matches"] + 5)
-                        ratio = eff_cpm / league_avg_cpm if league_avg_cpm > 0 else 1.0
-                        # Permissive ref (fewer cards) → more flowing play → slight goal boost
-                        # Strict ref (more cards) → more stoppages → slight goal reduction
-                        if ratio < 0.85:
-                            ref_mult = 1.05    # permissive → more goals
-                        elif ratio > 1.15:
-                            ref_mult = 0.95    # strict → fewer goals
-                        # else stays 1.0 (average ref)
-
-                # MULT 9: Minutes normalization
-                # A player averaging 60 min/game has ~67% of a 90-min player's chance
-                minutes_mult = 1.0
-                mr = p.get("minutes_ratio")
-                if mr is not None and mr > 0:
-                    # Smooth: don't punish too harshly (min 0.70 multiplier)
-                    minutes_mult = max(0.70, mr)
-
-                # Cap: even Haaland/Mbappé don't score more than ~60% of matches
-                adjusted_prob = min(0.60, base_prob * home_mult * def_mult * pos_mult * form_mult * shots_mult * penalty_mult * fouls_drawn_mult * ref_mult * minutes_mult)
+                adjusted_prob = goal_probability(p, position, expected[0 if is_home else 1], league_avg_ga)
 
                 # Soglia differenziata: difensori/terzini possono entrare con prob più bassa
                 # (segnano raramente ma da piazzato — vedi caso Diks 3% che segna)
@@ -357,6 +321,10 @@ class ScorerAnalyzer:
                     "goals_prev": p.get("goals_prev", 0),
                     "matches_prev": p.get("matches_prev", 0),
                     "probability": score,
+                    "min_odds": round(MIN_ODDS_MARGIN / adjusted_prob, 2),
+                    "xg": p.get("xg"),
+                    # parte titolare in meno di metà delle sue partite, o quest'anno non ha mai giocato
+                    "usually_bench": p["starts"] * 2 < p["matches"] or (not p["matches"] and total_team_m >= 5),
                     "position": position,
                     "pos_order": pos_order,
                     "last_goal_md": p.get("last_goal_md"),
@@ -374,7 +342,7 @@ class ScorerAnalyzer:
                     "minutes_ratio": p.get("minutes_ratio"),
                 })
 
-            picks.sort(key=lambda x: x["probability"], reverse=True)
+            picks.sort(key=lambda x: x["min_odds"])  # come per probabilità, ma senza arrotondare
 
             # Remove pos_order from output
             for p in picks:
@@ -413,8 +381,22 @@ class ScorerAnalyzer:
 
         return {"matches": match_results}
 
+    def _team_goals(self, league_key) -> dict:
+        """{(casa, ospiti): (gol attesi casa, ospiti)} dalla pagina Risultato Esatto."""
+        try:
+            from scraper.correct_score import CorrectScoreAnalyzer
+            cs = object.__new__(CorrectScoreAnalyzer)
+            cs.pa = self.pa
+            return {(m["home_id"], m["away_id"]): (m["lambda_home"], m["lambda_away"])
+                    for m in cs.analyze_league(league_key).get("matches", [])
+                    if m["lambda_home"] > 0 and m["lambda_away"] > 0}
+        except Exception as e:
+            logger.warning("Marcatori, gol attesi delle squadre non disponibili: %s", e)
+            return {}
+
     @staticmethod
-    def _build_player_goal_stats(cache: dict, current_ids: set = None, squads: dict = None) -> dict:
+    def _build_player_goal_stats(cache: dict, current_ids: set = None, squads: dict = None,
+                                 db_league: str = None) -> dict:
         """Build per-player goal stats from cache.
         Gli autogol non contano.
 
@@ -485,12 +467,24 @@ class ScorerAnalyzer:
         # Presenze dalla cache (formazioni + cambi), divise per stagione
         apps_cur: dict = {}
         apps_prev: dict = {}
+        min_cur: dict = {}
+        min_prev: dict = {}
+        starts: dict = {}  # quest'anno: [volte titolare, minuti da titolare]
         for mid, detail in cache.items():
-            target = apps_cur if is_cur(mid) else apps_prev
-            seen = set(detail.get("lineup_ids") or [])
-            seen.update(s.get("player_in_id") for s in detail.get("substitutions", []) if s.get("player_in_id"))
-            for pid in seen:
+            current = is_cur(mid)
+            target, minutes = (apps_cur, min_cur) if current else (apps_prev, min_prev)
+            subs = detail.get("substitutions", [])
+            came_in = {x["player_in_id"]: x.get("minute") or 70 for x in subs if x.get("player_in_id")}
+            went_out = {x["player_out_id"]: x.get("minute") or 90 for x in subs if x.get("player_out_id")}
+            lineup = set(detail.get("lineup_ids") or [])
+            for pid in lineup | set(came_in):
                 target[pid] = target.get(pid, 0) + 1
+                played = max(1, min(90, went_out.get(pid, 90)) - (0 if pid in lineup else min(89, came_in[pid])))
+                minutes[pid] = minutes.get(pid, 0) + played
+                if current and pid in lineup:
+                    z = starts.setdefault(pid, [0, 0])
+                    z[0] += 1
+                    z[1] += played
 
         # Connect to DB to get real appearances + advanced stats (using NAME as bridge)
         # Also load current team_id from player_info to handle mid-season transfers
@@ -511,15 +505,21 @@ class ScorerAnalyzer:
                        JSON_EXTRACT(psc.stats_json, '$.fouls_drawn'),
                        JSON_EXTRACT(psc.stats_json, '$.dribbles_success'),
                        JSON_EXTRACT(psc.stats_json, '$.assists'),
-                       JSON_EXTRACT(psc.stats_json, '$.minutes_played')
+                       JSON_EXTRACT(psc.stats_json, '$.minutes_played'),
+                       JSON_EXTRACT(psc.stats_json, '$.expected_goals'),
+                       pi.league_id
                 FROM player_stats_cache psc
                 JOIN player_info pi ON psc.player_id = pi.player_id
-                -- l'ultima riga letta vince: stagione più recente, poi aggiornamento più recente
-                ORDER BY psc.season_id ASC, psc.updated_at ASC
-            """)
+                -- l'ultima riga letta vince: stagione in corso (id Sofascore sopra il milione), poi
+                -- questo campionato (il Vitinha del Genoa non è quello del PSG), poi la più recente
+                ORDER BY psc.season_id >= 1000000 ASC, pi.league_id IS ? ASC, psc.season_id ASC, psc.updated_at ASC
+            """, (db_league,))
             for row in cursor.fetchall():
-                name, current_tid, apps, shots, sot, bcc, kp, fd, drib, ast, mins = row
+                name, current_tid, apps, shots, sot, bcc, kp, fd, drib, ast, mins, xg, row_league = row
                 if not name:
+                    continue
+                # Un nome solo ("Vitinha") di un altro campionato è quasi sempre un'altra persona
+                if db_league and row_league != db_league and len(name.split()) < 2:
                     continue
                 name_low = name.lower()
                 if apps:
@@ -533,6 +533,7 @@ class ScorerAnalyzer:
                         "dribbles_success": int(drib or 0),
                         "assists": int(ast or 0),
                         "minutes_played": int(mins or 0),
+                        "expected_goals": float(xg) if xg is not None else None,
                     }
                 if current_tid:
                     current_team_by_name[name_low] = int(current_tid)
@@ -639,6 +640,16 @@ class ScorerAnalyzer:
             data["drought"] = round(current_md - data["last_goal_md"]) if data["last_goal_md"] else round(current_md)
             del data["matches_with_goals"]
 
+            pid = data["player_id"]
+            data["min90"] = min_cur.get(pid, 0) / 90
+            data["min90_prev"] = min_prev.get(pid, 0) / 90
+            data["starts"], data["start_minutes"] = starts.get(pid, (0, 0))
+            data["stats_min90"] = data["shots"] = data["xg"] = None
+            if sm and sm.get("minutes_played", 0) > 0:
+                data["stats_min90"] = sm["minutes_played"] / 90
+                data["shots"] = sm["shots_total"]
+                data["xg"] = sm["expected_goals"]
+
             # Attach advanced Sportmonks stats
             if sm and sm["appearances"] > 0:
                 a = sm["appearances"]
@@ -680,29 +691,6 @@ class ScorerAnalyzer:
         scorers = [p for p in player_stats.values() if p["team_id"] == team_id]
         scorers.sort(key=lambda x: x["goals_per_match"], reverse=True)
         return scorers
-
-    @staticmethod
-    def _position_scoring_mult(position: str, has_set_piece_goals: bool = False) -> float:
-        """Multiplier based on position — attackers have better conversion context.
-        v2: less punishing for defenders/midfielders with set piece history."""
-        pos = position.strip()
-        if pos in ("Centre-Forward", "Second Striker", "Offence"):
-            return 1.05     # slight boost for natural scorers
-        elif pos in ("Left Winger", "Right Winger"):
-            return 1.00
-        elif pos in ("Attacking Midfield", "Trequartista"):
-            return 0.98
-        elif pos in ("Central Midfield", "Midfield", "Left Midfield", "Right Midfield"):
-            # v2: midfielders with goals from set pieces get less penalty
-            return 0.96 if has_set_piece_goals else 0.92
-        elif pos in ("Defensive Midfield",):
-            return 0.92 if has_set_piece_goals else 0.85
-        elif pos in ("Left-Back", "Right-Back", "Centre-Back", "Defence"):
-            # v2: defenders who score (set pieces, penalties) get 0.90 instead of 0.80
-            return 0.90 if has_set_piece_goals else 0.82
-        elif pos in ("Goalkeeper",):
-            return 0.50
-        return 0.95   # unknown → slight penalty
 
     @staticmethod
     def _position_order(position: str) -> int:

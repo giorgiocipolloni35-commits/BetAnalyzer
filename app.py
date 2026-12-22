@@ -914,7 +914,7 @@ def api_deep_analysis(match_id):
                 if scorer_picks:
                     context_parts.append("\nTOP 10 PROBABILI MARCATORI:")
                     for i, p in enumerate(scorer_picks[:10], 1):
-                        context_parts.append(f"  {i}. {p['player']} ({p['team']}): {p['probability']}% | {p.get('goals',0)}g in {p.get('matches',0)} partite | Astinenza:{p.get('drought',0)} giornate")
+                        context_parts.append(f"  {i}. {p['player']} ({p['team']}): {p['probability']}% | {p.get('goals',0)}g in {p.get('matches',0)} partite | conviene solo sopra quota {p.get('min_odds', '?')}")
                     if weather_data and weather_data.get("severity") not in ("none", None):
                         w_notes = weather_data.get("betting_impact", {})
                         if w_notes.get("marcatori"):
@@ -1916,8 +1916,10 @@ def api_multipla(league_key):
 
 
 def _available(pick) -> bool:
-    """Giocatore utilizzabile in una schedina: non assente, non in dubbio, non in panchina o fuori."""
-    return not (pick.get("absent") or pick.get("doubtful") or pick.get("lineup_status") in ("bench", "out"))
+    """Giocatore utilizzabile in una schedina: non assente, non in dubbio, non in panchina o fuori
+    (se la formazione non c'è ancora: non uno che di solito parte dalla panchina)."""
+    return not (pick.get("absent") or pick.get("doubtful") or pick.get("lineup_status") in ("bench", "out")
+                or (pick.get("usually_bench") and pick.get("lineup_status") != "starter"))
 
 
 def _mark_absent_players(matches_data, league_key: str = ""):
@@ -2203,6 +2205,12 @@ def api_marcatori(league_key):
 
         # Cross-check marcatori con squalificati (FD.org) + assenti (Dashboard)
         _mark_absent_players(matches_out, league_key)
+        if league_key != "top10":
+            try:  # solo quote già scaricate: qui non si spendono richieste
+                from scraper.card_odds import add_scorer_odds
+                add_scorer_odds(matches_out, league_key, ODDS_API_KEY, cache_only=True)
+            except Exception as e:
+                logger.warning("Marcatori: quote non aggiunte: %s", e)
 
         return jsonify({"success": True, "data": matches_out,
                         "injuries_warning": _injuries_warning(league_key)})

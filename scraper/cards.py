@@ -397,7 +397,9 @@ class CardAnalyzer:
                 # Try TM detailed position first (Centre-Back, Left-Back, etc.)
                 player_role = ""
                 player_name = p.get("player", "")
-                if player_name and self._tm_positions:
+                cache_pos = player_positions_map.get(p.get("player_id"), "")
+                # Un nome solo ("Vitinha") può essere di un altro: vale il ruolo della partita
+                if player_name and self._tm_positions and not (cache_pos and len(player_name.split()) < 2):
                     tm_key = _normalize_name(player_name)
                     tm_info = self._tm_positions.get(tm_key)
                     if tm_info:

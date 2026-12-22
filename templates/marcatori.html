@@ -31,6 +31,14 @@
         </button>
     </div>
 
+    <p class="rigori-desc" style="max-width:75ch;">
+        <b>Prob.</b> = quante volte segna <b>se parte titolare</b>. Conta gol, tiri e qualità dei tiri (xG) per minuto giocato,
+        e quanti gol ci si aspetta dalla sua squadra in quella partita.
+        <b>Quota min.</b> = sotto quella quota non conviene, anche se il giocatore è forte.<br>
+        Provato su 10.220 titolari di questa stagione: quando dice 40-50% succede il 45%. Oltre il 50% è ancora un po' ottimista
+        (dice 61%, succede 54%). Nemmeno il primo della lista è sicuro: segna 37 volte su 100.
+    </p>
+
     <div id="scorers-status" class="rigori-status" style="display:none"></div>
 
     <div id="scorers-results" style="display:none"></div>
@@ -208,13 +216,13 @@ function _formatDate(isoStr) {
                     html += '<span class="cards-pick-player">Giocatore</span>';
                     html += '<span class="cards-pick-team">Squadra</span>';
                     html += '<span class="cards-pick-stats">Statistiche</span>';
-                    html += '<span class="prob-badge" style="background:transparent;color:var(--text-muted)">Prob.</span>';
+                    html += '<span class="prob-badge" style="background:transparent;color:var(--text-muted)">Prob. / quota min.</span>';
                     html += '</div>';
                     m.top_picks.forEach(function(p, i) {
                         var probClass = p.probability >= 40 ? 'prob-high' : p.probability >= 25 ? 'prob-mid' : 'prob-low';
                         var loc = p.is_home ? '🏠' : '✈️';
                         var posLabel = p.position ? ' <span class="cards-role-badge">' + _shortPos(p.position) + '</span>' : '';
-                        var droughtInfo = p.drought > 3 ? ' <span class="scorer-drought">🏜 ' + p.drought + 'gg</span>' : '';
+                        var droughtInfo = p.drought > 3 ? ' <span class="scorer-drought" title="Giornate senza segnare: solo informazione, non cambia la percentuale">🏜 ' + p.drought + 'gg</span>' : '';
                         var absentBadge = '';
                         if (p.absent) {
                             var reason = (p.absent_reason || '').toLowerCase();
@@ -239,6 +247,11 @@ function _formatDate(isoStr) {
                         } else if (p.lineup_status === 'starter') {
                             lineupBadge = ' <span class="lineup-badge lineup-starter">✅ TITOLARE</span>';
                         }
+
+                        if (p.usually_bench && !p.lineup_status && !p.absent) {
+                            lineupBadge = ' <span class="lineup-badge lineup-bench" title="Quest\'anno parte titolare in meno di metà delle sue partite: la percentuale vale solo se gioca dall\'inizio">DI SOLITO PANCHINA</span>';
+                        }
+                        var num = function(x) { return Number(x).toFixed(2).replace('.', ','); };
 
                         // Build advanced stats pills
                         var advPills = '';
@@ -285,6 +298,7 @@ function _formatDate(isoStr) {
                             absentClass: p.absent ? (absentBadge.indexOf('injured') >= 0 ? 'absent-injured' : absentBadge.indexOf('suspended') >= 0 ? 'absent-suspended' : 'absent-other') : '',
                             lineup_status: p.lineup_status || null,
                             statsRows: [
+                                {label: 'Quota minima (sotto non conviene)', value: num(p.min_odds)},
                                 {label: 'Gol stagione in corso', value: p.goals + '⚽'},
                                 {label: 'Stagione scorsa', value: (p.goals_prev || 0) + '⚽ in ' + (p.matches_prev || 0) + ' partite'},
                                 {label: 'Presenze', value: p.matches + ' partite'},
@@ -307,7 +321,10 @@ function _formatDate(isoStr) {
                         html += '<span class="cards-pick-player">' + p.player + posLabel + droughtInfo + absentBadge + lineupBadge + '</span>';
                         html += '<span class="cards-pick-team">' + loc + ' ' + p.team + '</span>';
                         html += '<span class="cards-pick-stats">' + statsHtml + '</span>';
-                        html += '<span class="prob-badge ' + probClass + '">' + p.probability + '%</span>';
+                        html += '<span class="prob-badge ' + probClass + '" style="line-height:1.25;">' + p.probability + '%'
+                            + '<small style="display:block;font-size:0.68rem;font-weight:600;white-space:nowrap;" title="Sotto questa quota non conviene">min ' + num(p.min_odds) + '</small>'
+                            + (p.scorer_odds ? '<small style="display:block;font-size:0.66rem;font-weight:400;white-space:nowrap;" title="Quota media di ' + p.scorer_odds_books + ' bookmaker (Snai può essere diversa)">media ' + num(p.scorer_odds) + '</small>' : '')
+                            + '</span>';
                         html += '</div>';
                     });
                     html += '</div>';

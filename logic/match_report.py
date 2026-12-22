@@ -229,6 +229,11 @@ def _combos(r):
     return (c.get("pairs") or []) + (c.get("triples") or [])
 
 
+def _min_odds(p):
+    """Quota sotto la quale il marcatore non conviene (vedi scraper/scorers.py)."""
+    return p.get("min_odds") or (_fair(p) or 0) * 1.05 or None
+
+
 def _fair(p):
     return 100 / p["probability"] if p.get("probability") else None
 
@@ -271,7 +276,7 @@ def to_text(r):
     out += ["", "## ⚽ Marcatori (titolari)"]
     for team, picks, _ in _sides(r, "scorers"):
         out.append(f"**{team}**")
-        out += [f"{i}. {p['player']}: {p['probability']}% | {_goal_note(p)}" for i, p in enumerate(picks[:4], 1)] or ["Nessun dato"]
+        out += [f"{i}. {p['player']}: {p['probability']}% | quota minima {_num(_min_odds(p))} | {_goal_note(p)}" for i, p in enumerate(picks[:4], 1)] or ["Nessun dato"]
     if r["markets"]:
         out += ["", "## 📊 Partita"]
         for m in r["markets"]:
@@ -427,10 +432,10 @@ def to_html(r, site_url=""):
 
     goals = ""
     for team, picks, _ in _sides(r, "scorers"):
-        rows = [[_cell(p["player"], _goal_note(p)), f"<b>{p['probability']}%</b>", _num(_fair(p))] for p in picks[:4]]
+        rows = [[_cell(p["player"], _goal_note(p)), f"<b>{p['probability']}%</b>", _num(_min_odds(p))] for p in picks[:4]]
         if rows:
-            goals += _team(team) + _table(["Giocatore", "Prob.", "Quota giusta"], rows)
-    body += _section("⚽ Marcatori", goals)
+            goals += _team(team) + _table(["Giocatore", "Prob.", "Quota minima"], rows)
+    body += _section("⚽ Marcatori", goals, "Sotto la quota minima non conviene. Sopra il 50% la stima è ancora un po' ottimista.")
 
     if r["markets"]:
         rows = [[f"<b>{m['market']}</b>", f"{_num(m['prob'], 1)}%", _num(100 / m["prob"]),
