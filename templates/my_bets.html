@@ -260,6 +260,14 @@
         </div>
     </div>
 
+    <div class="glass-card" id="typePanel" style="display:none; margin-bottom: 20px;">
+        <h3 style="margin: 0 0 4px 0; font-size: 15px; color: #a78bfa;">Guadagno per tipo di giocata</h3>
+        <p style="margin: 0 0 12px; font-size: 12px; color: #94a3b8;">Solo giocate chiuse. Con meno di 100 giocate per tipo il risultato dipende soprattutto dalla fortuna.</p>
+        <div style="overflow-x:auto;">
+            <table style="width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums;" id="typeTable"></table>
+        </div>
+    </div>
+
     <!-- CLV Panel -->
     <div class="glass-card" id="clvPanel" style="display:none; margin-bottom: 20px;">
         <h3 style="margin: 0 0 12px 0; font-size: 15px; color: #a78bfa;">📈 Closing Line Value (CLV)</h3>
@@ -506,6 +514,20 @@ function renderStats(s) {
     const roiEl = document.getElementById('statROI');
     roiEl.textContent = s.settled > 0 ? s.roi + '%' : '-';
     roiEl.style.color = s.roi >= 0 ? 'var(--accent-green)' : 'var(--accent-red)';
+
+    if (s.by_type && s.by_type.length) {
+        const cell = (x, extra) => `<td style="padding:7px 8px; text-align:right; border-top:1px solid rgba(255,255,255,0.06); white-space:nowrap; ${extra || ''}">${x}</td>`;
+        const eur = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2).replace('.', ',') + '€';
+        const tone = x => x >= 0 ? 'color:var(--accent-green)' : 'color:var(--accent-red)';
+        document.getElementById('typePanel').style.display = 'block';
+        document.getElementById('typeTable').innerHTML = '<tr>' + ['Tipo', 'Vinte', 'Quota media', 'Puntato', 'Guadagno', 'Ogni 100€'].map((h, i) =>
+                `<th style="padding:4px 8px; text-align:${i ? 'right' : 'left'}; color:#94a3b8; font-weight:500; white-space:nowrap;">${h}</th>`).join('') + '</tr>'
+            + s.by_type.map(t => '<tr>' + cell(getTypeBadge(t.bet_type), 'text-align:left;') + cell(`${t.won} su ${t.count}`)
+                + cell(t.avg_odds.toFixed(2).replace('.', ',')) + cell(t.staked.toFixed(2).replace('.', ',') + '€')
+                + cell(eur(t.profit), tone(t.profit)) + cell(t.roi === null ? '–' : eur(t.roi), t.roi === null ? '' : tone(t.roi)) + '</tr>').join('');
+    } else {
+        document.getElementById('typePanel').style.display = 'none';
+    }
 
     // CLV Panel
     const clv = s.clv;

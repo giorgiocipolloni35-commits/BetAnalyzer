@@ -816,7 +816,14 @@ def get_bets_stats():
         exp_row = conn.execute("""SELECT COUNT(*), COALESCE(SUM(stake * (model_prob * odds - 1)), 0),
                                          COALESCE(SUM(profit), 0), COALESCE(SUM(stake), 0)
                                   FROM my_bets WHERE result IN ('won', 'lost') AND model_prob IS NOT NULL""").fetchone()
+        by_type = [dict(r) for r in conn.execute("""
+            SELECT bet_type, COUNT(*) AS count, SUM(result = 'won') AS won, ROUND(SUM(stake), 2) AS staked,
+                   ROUND(SUM(profit), 2) AS profit, ROUND(AVG(odds), 2) AS avg_odds
+            FROM my_bets WHERE result IN ('won', 'lost') GROUP BY bet_type ORDER BY count DESC, bet_type""")]
+        for t in by_type:
+            t["roi"] = round(100 * t["profit"] / t["staked"], 1) if t["staked"] else None
         return {
+            "by_type": by_type,
             "total": total, "settled": settled, "won": won, "lost": lost,
             "pending": total - settled,
             "win_rate": round(won / settled * 100, 1) if settled else 0,
