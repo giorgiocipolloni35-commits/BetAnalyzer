@@ -1529,6 +1529,48 @@ class PenaltyAnalyzer:
             logger.info(f"{league_code}: {refreshed} rose aggiornate")
         return refreshed
 
+    IDS_VERSION = 2  # da quando la data di nascita da sola non basta più a collegare un giocatore
+
+    def repair_swapped_ids(self, league_code, finished=None, limit=120):
+        """Partite Sofascore della stagione in corso dove due giocatori sono finiti sullo stesso
+        id (nati lo stesso giorno) o lo stesso giocatore ne ha due: si rileggono da Sofascore.
+        Ogni partita si rilegge una volta sola. Ritorna quante ne ha corrette."""
+        from scraper.sofascore_details import SofascoreDetails, same_person, _norm_person
+        cache = self._load_cache(league_code)
+        if finished is None:
+            finished = (self._get(f"/competitions/{league_code}/matches", params={"status": "FINISHED"}) or {}).get("matches", [])
+        current = {str(m["id"]): m for m in finished}
+        names, ids = {}, {}
+        for d in cache.values():
+            for k, v in (d.get("players") or {}).items():
+                if isinstance(v, dict) and v.get("name") and str(k).isdigit():
+                    names.setdefault(str(k), set()).add(v["name"])
+                    ids.setdefault((_norm_person(v["name"]), v.get("team_id")), set()).add(str(k))
+        wrong = {k for k, ns in names.items() if any(not same_person(a, b) for a in ns for b in ns)}
+        wrong |= {k for ks in ids.values() if len(ks) > 1 for k in ks}
+        todo = [mid for mid, d in cache.items() if mid in current and d.get("source") == "sofascore"
+                and d.get("ids_version", 1) < self.IDS_VERSION and wrong & set(d.get("players") or {})][:limit]
+        if not todo:
+            return 0
+        ss, fixed = SofascoreDetails(league_code, roster_loader=self._get_team_info), 0
+        for mid in todo:
+            try:
+                entry = ss.build_entry(current[mid])
+            except Exception as e:
+                logger.warning(f"{league_code}: Sofascore non risponde ({e}), id da correggere al prossimo giro")
+                break
+            # Mai sostituire una partita completa con una senza formazioni
+            if entry and len(entry.get("lineup_ids") or []) >= 22:
+                # Come il resto della cache: chiavi testo
+                for key in ("players", "player_positions"):
+                    entry[key] = {str(k): v for k, v in entry[key].items()}
+                cache[mid].update(entry, ids_version=self.IDS_VERSION)
+                fixed += 1
+        if fixed:
+            self._save_cache(league_code, cache)
+            logger.info(f"{league_code}: {fixed} partite rilette per giocatori scambiati")
+        return fixed
+
     def remap_fallback_ids(self, league_code, current_ids=None):
         """Partite Sofascore della stagione in corso: sostituisce gli id di riserva
         (negativi, giocatore non trovato nella rosa football-data al momento del
@@ -1544,6 +1586,12 @@ class PenaltyAnalyzer:
             for k, v in (d.get("players") or {}).items():
                 if isinstance(v, dict) and v.get("name") and str(k).isdigit():
                     known.setdefault((_norm_person(v["name"]), v.get("team_id")), set()).add(int(k))
+        # Chi cambia squadra dentro lo stesso campionato (Kean, Guðmundsson): vale il nome
+        # completo, se in tutto il campionato appartiene a un solo id
+        by_name = {}
+        for (n, _), ks in known.items():
+            if len(n.split()) >= 2:
+                by_name.setdefault(n, set()).update(ks)
         if current_ids is None:
             current_ids = self.current_season_ids(league_code)
         squads = {}
@@ -1580,7 +1628,7 @@ class PenaltyAnalyzer:
             for pid, (name, tid) in neg.items():
                 found = match_in_squad(name, squad_of(tid)) if name else None
                 if not found and name:
-                    ids = known.get((_norm_person(name), tid), set())
+                    ids = known.get((_norm_person(name), tid)) or by_name.get(_norm_person(name), set())
                     found = {"id": next(iter(ids))} if len(ids) == 1 else None
                 # mai due giocatori sullo stesso id, né un id già presente nella partita
                 if found and found.get("id") and found["id"] not in present \

@@ -114,6 +114,10 @@ def run_nightly():
             except Exception as e:
                 logger.error(f"  {league_key} classifica: {e}")
             try:
+                pa.repair_swapped_ids(code)
+            except Exception as e:
+                logger.error(f"  {league_key} giocatori scambiati: {e}")
+            try:
                 pa.remap_fallback_ids(code)
             except Exception as e:
                 logger.error(f"  {league_key} id giocatori: {e}")

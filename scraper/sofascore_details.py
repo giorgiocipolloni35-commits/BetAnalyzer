@@ -106,20 +106,43 @@ def _norm_person(name):
 ROSTER_MAX_AGE = 86400 * 7  # stessa validità di PenaltyAnalyzer._get_team_info
 
 
+def same_person(a, b):
+    """Due modi di scrivere lo stesso nome: "M'bala Nzola" e "Mbala N'Zola", "Kamaldeen" e
+    "Kamal Deen Sulemana", "Bremer" e "Gleison Bremer". Il solo cognome uguale non basta."""
+    a, b = _norm_person(a), _norm_person(b)
+    ta, tb = set(a.split()), set(b.split())
+    if not ta or not tb:
+        return False
+    ca, cb = ("".join(ch for ch in x if ch.isalnum()) for x in (a, b))
+    return ta <= tb or tb <= ta or len(ta & tb) >= 2 or difflib.SequenceMatcher(None, ca, cb).ratio() > 0.8
+
+
+def _name_hint(a, b):
+    """Nomi compatibili tra chi è nato lo stesso giorno: una parola in comune o lo stesso
+    inizio ("Vitinha" e "Vitor Oliveira")."""
+    ta, tb = _norm_person(a).split(), _norm_person(b).split()
+    return same_person(a, b) or any(x == y or (len(x) > 2 and len(y) > 2 and x[:3] == y[:3])
+                                    for x in ta for y in tb)
+
+
 def match_in_squad(name, squad, dob=None):
-    """Giocatore della rosa football-data che corrisponde a nome (e data di
-    nascita, se c'è): data di nascita univoca, poi nome identico, poi cognome
-    univoco. None se non c'è una corrispondenza sicura."""
-    name = _norm_person(name)
-    surname = name.split()[-1] if name else ""
-    by_dob = [p for p in squad if dob and p.get("dateOfBirth") == dob]
+    """Giocatore della rosa football-data che corrisponde a nome (e data di nascita, se c'è).
+    La data di nascita da sola non basta: Pellegri è nato lo stesso giorno di Ilić e Fabbian
+    lo stesso giorno di Atta, e i loro dati finivano insieme. None se non è sicuro."""
+    norm = _norm_person(name)
+    surname = norm.split()[-1] if norm else ""
+    by_dob = [p for p in squad if dob and p.get("dateOfBirth") == dob and _name_hint(name, p.get("name"))]
     if len(by_dob) == 1:
         return by_dob[0]
     pool = by_dob or squad
-    found = next((p for p in pool if _norm_person(p.get("name")) == name), None)
+    found = next((p for p in pool if _norm_person(p.get("name")) == norm), None)
     if not found and surname:
         same_surname = [p for p in pool if _norm_person(p.get("name")).split()[-1:] == [surname]]
         found = same_surname[0] if len(same_surname) == 1 else None
+        # Stesso cognome ma nati in giorni diversi: è un'altra persona (i due Sulemana)
+        if found and dob and found.get("dateOfBirth") and found["dateOfBirth"] != dob \
+                and not same_person(name, found.get("name")):
+            found = None
     return found
 
 
