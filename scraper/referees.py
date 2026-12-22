@@ -432,9 +432,17 @@ def _build_referee_stats(cache: dict, league_code: str) -> list:
             # --- TM enrichment flag ---
             "tm_enriched": rs.get("_tm_enriched", False),
         }
+        if entry["tm_enriched"]:
+            # Da Transfermarkt arrivano solo partite, cartellini e rigori: gol e risultati non ci
+            # sono. Prima risultavano zero e abbassavano la media (Serie A 2,23 gol invece di 2,6)
+            entry.update({k: None for k in RESULT_FIELDS})
         result.append(entry)
 
     return result
+
+
+RESULT_FIELDS = ("goals_pg", "goals_ht_pg", "goals_2nd_half_pg", "home_win_pct", "draw_pct", "away_win_pct",
+                 "clean_sheet_pct", "high_scoring_pct")
 
 
 def _merge_tm_into_ref(rs: dict, tm: dict):
@@ -478,20 +486,22 @@ def _compute_league_averages(refs: list) -> dict:
 
     total_cards = sum(r["cards_pg"] * r["matches"] for r in refs)
     total_pens = sum(r["penalties_pg"] * r["matches"] for r in refs)
-    total_goals = sum(r["goals_pg"] * r["matches"] for r in refs)
     total_yellows = sum(r["yellows_pg"] * r["matches"] for r in refs)
 
-    total_home = sum(r["home_win_pct"] * r["matches"] for r in refs)
-    total_draw = sum(r["draw_pct"] * r["matches"] for r in refs)
-    total_away = sum(r["away_win_pct"] * r["matches"] for r in refs)
+    # Gol e risultati: solo gli arbitri di cui li abbiamo
+    full = [r for r in refs if r["goals_pg"] is not None]
+    full_m = sum(r["matches"] for r in full)
+
+    def mean(key, digits=None):
+        return round(sum(r[key] * r["matches"] for r in full) / full_m, digits) if full_m else None
 
     return {
         "cards_pg": round(total_cards / total_m, 1),
         "penalties_pg": round(total_pens / total_m, 2),
-        "goals_pg": round(total_goals / total_m, 2),
+        "goals_pg": mean("goals_pg", 2),
         "yellows_pg": round(total_yellows / total_m, 1),
         "matches_avg": round(total_m / len(refs), 1),
-        "home_win_pct": round(total_home / total_m),
-        "draw_pct": round(total_draw / total_m),
-        "away_win_pct": round(total_away / total_m),
+        "home_win_pct": mean("home_win_pct"),
+        "draw_pct": mean("draw_pct"),
+        "away_win_pct": mean("away_win_pct"),
     }

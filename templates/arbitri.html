@@ -539,12 +539,12 @@
                 '<td>' + r.reds_pg + '</td>' +
                 '<td><b>' + r.cards_pg + '</b>' + cardsDevBadge + '</td>' +
                 '<td><b>' + r.penalties_pg + '</b>' + pensDevBadge + '</td>' +
-                '<td>' + r.goals_pg + '</td>' +
-                '<td style="font-size:0.7rem;">' +
+                '<td>' + (r.goals_pg == null ? '–' : r.goals_pg) + '</td>' +
+                '<td style="font-size:0.7rem;">' + (r.home_win_pct == null ? '–' :
                     '<span style="color:#3b82f6;">' + r.home_win_pct + '%</span> / ' +
                     '<span style="color:#94a3b8;">' + r.draw_pct + '%</span> / ' +
                     '<span style="color:#f97316;">' + r.away_win_pct + '%</span>' +
-                    buildResultDevBadge(r, avg) +
+                    buildResultDevBadge(r, avg)) +
                 '</td>' +
                 '<td><span class="ref-tendency ' + tendClass + '">' + tendLabel + '</span></td>' +
                 '<td><button class="ref-expand-btn" data-idx="' + i + '">Dettagli</button></td>';
@@ -636,6 +636,11 @@
     }
 
     function buildDetailHTML(r, avg) {
+        if (r.goals_pg == null) {
+            return '<div class="ref-detail"><div class="ref-detail-grid"><div class="ref-detail-card"><h4>Dati parziali</h4>' +
+                '<div style="font-size:0.78rem;color:#94a3b8;line-height:1.5;">Di questo arbitro abbiamo solo partite, cartellini e rigori della stagione (Transfermarkt), coppe e altri campionati compresi. Gol e risultati non ci sono.</div></div>' +
+                buildPenaltiesCard(r) + buildVarCard(r) + '</div></div>';
+        }
         var html = '<div class="ref-detail"><div class="ref-detail-grid">';
         html += buildCardsDistribution(r);
         html += buildGoalsDistribution(r);
@@ -650,6 +655,7 @@
     }
 
     function buildMobileDetailHTML(r, avg) {
+        if (r.goals_pg == null) return buildDetailHTML(r, avg);
         var html = '<div class="ref-detail-grid" style="margin-top:10px;">';
 
         // Quick stats summary
