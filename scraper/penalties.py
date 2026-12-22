@@ -1378,7 +1378,9 @@ class PenaltyAnalyzer:
     def get_score_frequency(self, league_code: str, limit: int = 5) -> list:
         cache = self._load_cache(league_code)
         if not cache: return []
-        
+        # Solo quest'anno: prima mescolava le due stagioni della cache
+        cache = current_season_only(cache, league_code, self.current_season_ids(league_code))
+
         scores = {}
         total = 0
         for mid, d in cache.items():
