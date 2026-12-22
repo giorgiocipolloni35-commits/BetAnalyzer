@@ -180,6 +180,10 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_wc_squads_country
             ON wc_squads(country);
 
+        -- senza, Scouting confrontava ogni giocatore con tutti gli altri (2-4 secondi)
+        CREATE INDEX IF NOT EXISTS idx_player_info_name
+            ON player_info(name, league_id);
+
         CREATE TABLE IF NOT EXISTS wc_team_info (
             country TEXT PRIMARY KEY,
             squad_size INTEGER,

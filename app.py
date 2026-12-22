@@ -54,39 +54,57 @@ _league_season_cache: dict = {}
 _league_season_ts: float = 0.0
 
 
+_LEAGUE_SEASONS_FILE = "data/league_seasons.json"
+
+
+def _refresh_league_seasons(codes):
+    """Date delle stagioni da football-data, una richiesta ogni 7 secondi (limite: 10 al minuto)."""
+    import time
+    import requests
+    global _league_season_cache, _league_season_ts
+    fresh = {}
+    for code in codes:
+        try:
+            resp = requests.get(f"https://api.football-data.org/v4/competitions/{code}",
+                                headers={"X-Auth-Token": FOOTBALL_DATA_KEY}, timeout=10)
+            if resp.status_code == 200:
+                season = resp.json().get("currentSeason") or {}
+                fresh[code] = {"end_date": season.get("endDate", ""), "start_date": season.get("startDate", ""),
+                               "matchday": season.get("currentMatchday", 0)}
+        except Exception as e:
+            logger.warning("Date della stagione %s non lette: %s", code, e)
+        time.sleep(7)
+    if fresh:
+        _league_season_cache = {**_league_season_cache, **fresh}
+        try:
+            with open(_LEAGUE_SEASONS_FILE + ".tmp", "w") as f:
+                json.dump({"ts": time.time(), "leagues": _league_season_cache}, f)
+            os.replace(_LEAGUE_SEASONS_FILE + ".tmp", _LEAGUE_SEASONS_FILE)
+        except OSError as e:
+            logger.warning("Date delle stagioni non salvate: %s", e)
+
+
 def _get_sorted_leagues(league_codes: dict) -> list[dict]:
     """Return league list sorted: active leagues first, then finished.
 
-    Uses Football-Data.org season endDate to determine if a league is active.
-    Caches results for 24 hours.
+    Le date delle stagioni si aggiornano una volta al giorno in sottofondo: prima la pagina
+    aspettava undici richieste in fila (circa 7 secondi).
     """
     import time
+    import threading
     global _league_season_cache, _league_season_ts
 
     now = time.time()
-    # Refresh cache every 24 hours
-    if not _league_season_cache or (now - _league_season_ts) > 86400:
-        if FOOTBALL_DATA_KEY:
-            try:
-                import requests
-                for code in league_codes.values():
-                    resp = requests.get(
-                        f"https://api.football-data.org/v4/competitions/{code}",
-                        headers={"X-Auth-Token": FOOTBALL_DATA_KEY},
-                        timeout=10,
-                    )
-                    if resp.status_code == 200:
-                        season = resp.json().get("currentSeason", {})
-                        _league_season_cache[code] = {
-                            "end_date": season.get("endDate", ""),
-                            "start_date": season.get("startDate", ""),
-                            "matchday": season.get("currentMatchday", 0),
-                        }
-                    time.sleep(0.3)  # rate limit
-                _league_season_ts = now
-                logger.info("League season cache refreshed: %d leagues", len(_league_season_cache))
-            except Exception as e:
-                logger.warning("League season cache refresh failed: %s", e)
+    if not _league_season_cache:
+        try:
+            with open(_LEAGUE_SEASONS_FILE) as f:
+                saved = json.load(f)
+            _league_season_cache, _league_season_ts = saved["leagues"], saved["ts"]
+        except (OSError, ValueError, KeyError):
+            pass
+    if now - _league_season_ts > 86400 and FOOTBALL_DATA_KEY:
+        _league_season_ts = now  # un solo aggiornamento alla volta
+        threading.Thread(target=_refresh_league_seasons, args=(list(league_codes.values()),), daemon=True).start()
 
     today = datetime.now().strftime("%Y-%m-%d")
     leagues = []
@@ -94,7 +112,8 @@ def _get_sorted_leagues(league_codes: dict) -> list[dict]:
         info = _league_season_cache.get(code, {})
         end_date = info.get("end_date", "")
         start_date = info.get("start_date", "")
-        is_active = bool(end_date and start_date and start_date <= today <= end_date)
+        # senza date (primo avvio) il campionato si considera in corso
+        is_active = start_date <= today <= end_date if end_date and start_date else True
         leagues.append({
             "id": key,
             "name": key.replace("_", " ").title(),
