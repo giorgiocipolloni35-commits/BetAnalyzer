@@ -3571,17 +3571,20 @@ def league_top_xi(league_id):
     position_labels = {24: "Portiere", 25: "Difensore", 26: "Centrocampista", 27: "Attaccante"}
     position_short = {24: "GK", 25: "DEF", 26: "MID", 27: "ATT"}
 
+    from db.database import CURRENT_SEASON, WEIGHTED_RATING
     players = []
     for pos_id, count in formation["slots"].items():
-        cur = conn.execute('''
+        # Voto pesato sulle presenze e solo stagione in corso, come in Scouting
+        cur = conn.execute(f'''
             SELECT pi.player_id, pi.name, pi.team_name, pi.position_id,
-                   ps.rating,
-                   ps.stats_json
+                   psc.rating,
+                   psc.stats_json
             FROM player_info pi
-            JOIN player_stats_cache ps ON pi.player_id = ps.player_id
-            WHERE pi.league_id = ? AND pi.position_id = ? AND ps.rating > 0
-              AND ps.season_id = (SELECT MAX(s2.season_id) FROM player_stats_cache s2 WHERE s2.player_id = ps.player_id)
-            ORDER BY ps.rating DESC
+            JOIN {CURRENT_SEASON}
+            JOIN player_stats_cache psc ON pi.player_id = psc.player_id AND pi.team_id = psc.team_id
+                AND psc.season_id = cur.sid
+            WHERE pi.league_id = ? AND pi.position_id = ? AND psc.rating > 0
+            ORDER BY {WEIGHTED_RATING} DESC
             LIMIT ?
         ''', (db_league, pos_id, count))
 

@@ -901,6 +901,13 @@ def get_team_formations(team_id: int, season_id: int = None) -> list[dict]:
 # Chi ha lasciato il campionato (trasferito all'estero, retrocesso) ha solo righe vecchie e
 # prima compariva con i numeri della stagione scorsa: Muriqi, passato al Fenerbahçe,
 # risultava al Mallorca con 37 presenze e 23 gol. Si usa con "pi" = player_info.
+# Un voto alto in poche partite vale meno: ogni giocatore parte come se avesse 5 partite da 68
+# (Ulreich, riserva, con una partita sola risultava il migliore del Bayern)
+_APPS = "COALESCE(CAST(JSON_EXTRACT(psc.stats_json, '$.appearances') AS INTEGER), 0)"
+WEIGHTED_RATING = f"((psc.rating * {_APPS} + 68 * 5) * 1.0 / ({_APPS} + 5))"
+# Media della squadra: ogni giocatore conta per le partite che ha giocato
+TEAM_AVG = f"ROUND(COALESCE(SUM(psc.rating * {_APPS}) * 1.0 / NULLIF(SUM({_APPS}), 0), AVG(psc.rating)), 1)"
+
 CURRENT_SEASON = """(SELECT i.league_id, MAX(s.season_id) AS sid
        FROM player_stats_cache s JOIN player_info i ON i.player_id = s.player_id
        GROUP BY i.league_id) cur ON cur.league_id = pi.league_id"""
@@ -1095,7 +1102,7 @@ def list_team_stats(filters: dict = None, sort: str = "avg_rating") -> list[dict
                 pi.team_name,
                 pi.league_id,
                 COUNT(*) as num_players,
-                ROUND(AVG(psc.rating), 1) as avg_rating,
+                {TEAM_AVG} as avg_rating,
                 ROUND(MAX(psc.rating), 1) as best_rating,
                 SUM(COALESCE(JSON_EXTRACT(psc.stats_json, '$.goals'), 0)) as total_goals,
                 SUM(COALESCE(JSON_EXTRACT(psc.stats_json, '$.assists'), 0)) as total_assists,
@@ -1132,7 +1139,7 @@ def list_team_stats(filters: dict = None, sort: str = "avg_rating") -> list[dict
             SELECT
                 pi.team_id,
                 pi.position_id,
-                ROUND(AVG(psc.rating), 1) as role_avg,
+                {TEAM_AVG} as role_avg,
                 COUNT(*) as role_count
             FROM player_info pi
             JOIN {CURRENT_SEASON}
@@ -1162,7 +1169,7 @@ def list_team_stats(filters: dict = None, sort: str = "avg_rating") -> list[dict
 
         # Best player per team
         best_rows = conn.execute(f"""
-            SELECT pi.team_id, pi.name, psc.rating
+            SELECT pi.team_id, pi.name, psc.rating, {WEIGHTED_RATING} AS weighted
             FROM player_info pi
             JOIN {CURRENT_SEASON}
             JOIN player_stats_cache psc ON pi.player_id = psc.player_id AND pi.team_id = psc.team_id
@@ -1173,7 +1180,8 @@ def list_team_stats(filters: dict = None, sort: str = "avg_rating") -> list[dict
         # Il migliore di ogni squadra, scelto qui: la sottoquery per riga impiegava 30 secondi
         for r in best_rows:
             tid = r["team_id"]
-            if tid in team_map and r["rating"] > team_map[tid]["best_player_rating"]:
+            if tid in team_map and r["weighted"] > team_map[tid].get("best_weighted", 0):
+                team_map[tid]["best_weighted"] = r["weighted"]
                 team_map[tid]["best_player"] = r["name"]
                 team_map[tid]["best_player_rating"] = r["rating"]
 
