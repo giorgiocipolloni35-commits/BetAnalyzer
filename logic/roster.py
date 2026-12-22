@@ -283,6 +283,21 @@ class RosterManager:
             result["away"] = self._bucket_to_result(away_only)
         return result
 
+    def frequent_scores(self, team_id, league_code, limit=3):
+        """Risultati più frequenti della squadra quest'anno, visti dalla squadra (fatti-subiti).
+        Sono conteggi veri: prima la pagina mostrava percentuali inventate (2-1 al 64%)."""
+        cache = current_season_only(self.pa._load_cache(league_code), league_code)
+        counts, played = {}, 0
+        for d in cache.values():
+            ft = (d.get("score") or {}).get("fullTime") or {}
+            if team_id not in (d.get("home_id"), d.get("away_id")) or ft.get("home") is None or ft.get("away") is None:
+                continue
+            mine, other = (ft["home"], ft["away"]) if d["home_id"] == team_id else (ft["away"], ft["home"])
+            counts[f"{mine}-{other}"] = counts.get(f"{mine}-{other}", 0) + 1
+            played += 1
+        top = sorted(counts.items(), key=lambda x: -x[1])[:limit]
+        return [{"score": s, "count": n, "played": played} for s, n in top]
+
     def predict_correct_score(self, home_stats, away_stats):
         """Predicts top 3 correct scores based on averages."""
         if not home_stats or not away_stats: return []
@@ -295,8 +310,8 @@ class RosterManager:
         scores = []
         for h in range(5):
             for a in range(5):
-                # Simple Poisson-like probability (very simplified for UI)
-                prob = (1 / (1 + abs(h - exp_home))) * (1 / (1 + abs(a - exp_away)))
+                prob = (math.exp(-exp_home - exp_away) * exp_home ** h * exp_away ** a
+                        / (math.factorial(h) * math.factorial(a)))
                 scores.append({"score": f"{h}-{a}", "prob": prob})
         
         scores.sort(key=lambda x: x["prob"], reverse=True)

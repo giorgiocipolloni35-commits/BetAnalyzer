@@ -3834,8 +3834,7 @@ def team_detail(team_id):
 
     # Betting
     betting_stats = rm.get_team_betting_stats(team_id, league_code)
-    league_avg_stats = {"avg_scored": 1.3, "avg_conceded": 1.3}
-    top_scores = rm.predict_correct_score(betting_stats, league_avg_stats) if betting_stats else []
+    top_scores = rm.frequent_scores(team_id, league_code)
 
     # Formation stats from DB
     from db.database import get_team_formations
