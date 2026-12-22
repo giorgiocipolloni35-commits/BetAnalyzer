@@ -1346,7 +1346,7 @@ LEAGUE_KEYS_ALL = [
     "italy_serie_a", "england_premier_league", "spain_la_liga",
     "germany_bundesliga", "france_ligue_1", "netherlands_eredivisie",
     "champions_league", "england_championship", "portugal_primeira_liga",
-    "brazil_serie_a", "world_cup",
+    "brazil_serie_a",
 ]
 
 LEAGUE_LABELS = {
@@ -3060,14 +3060,14 @@ def _card_pairs(league_key):
 def coppie_cartellini_page():
     return render_template("coppie_cartellini.html", state=_state, labels=LEAGUE_LABELS,
                            names=LEAGUE_DISPLAY_NAMES,
-                           leagues=[k for k in LEAGUE_KEYS_ALL if k != "world_cup"])
+                           leagues=LEAGUE_KEYS_ALL)
 
 
 @app.route("/api/coppie-cartellini/<league_key>")
 def api_coppie_cartellini(league_key):
     if not FOOTBALL_DATA_KEY:
         return jsonify({"success": False, "error": "FOOTBALL_DATA_API_KEY non configurata"})
-    keys = [k for k in LEAGUE_KEYS_ALL if k != "world_cup"]
+    keys = list(LEAGUE_KEYS_ALL)
     if league_key != "all" and league_key not in keys:
         return jsonify({"success": False, "error": "Campionato sconosciuto"}), 404
     out, error, missing = [], None, []
@@ -3289,48 +3289,6 @@ def api_correct_score(league_key):
 # ------------------------------------------------------------------ #
 #  Teams & Rosters                                                     #
 # ------------------------------------------------------------------ #
-
-# ── World Cup 2026 ──
-
-@app.route("/worldcup")
-def worldcup_page():
-    from scraper.worldcup import get_all_squads_summary, get_top_scorers, get_top_card_candidates, WC_SQUADS, get_calendar_by_date, get_group_standings
-
-    # Import squads if not yet in DB (first visit)
-    import sqlite3
-    conn = sqlite3.connect("data/betanalyzer.db", timeout=30)
-    count = conn.execute("SELECT COUNT(*) FROM wc_squads").fetchone()[0]
-    conn.close()
-    if count == 0:
-        from scraper.worldcup import import_squads
-        import_squads()
-
-    rankings = get_all_squads_summary()
-    top_scorers = get_top_scorers(20)
-    top_cards = get_top_card_candidates(20)
-
-    # Build groups standings
-    groups = get_group_standings()
-
-    total_players = sum(r["total_players"] for r in rankings)
-    matched_players = sum(r["matched"] for r in rankings)
-    match_pct = round(matched_players / total_players * 100) if total_players > 0 else 0
-
-    calendar = get_calendar_by_date()
-
-    return render_template("worldcup.html",
-        state=_state,
-        rankings=rankings,
-        top_scorers=top_scorers,
-        top_cards=top_cards,
-        groups=groups,
-        calendar=calendar,
-        countries=len(rankings),
-        total_players=total_players,
-        matched_players=matched_players,
-        match_pct=match_pct,
-    )
-
 
 @app.route("/worker", methods=["GET", "POST"])
 def worker_page():
@@ -4017,60 +3975,6 @@ def api_backtest():
     """Backtesting stats: model accuracy across settled predictions."""
     from db.database import get_backtest_stats
     return jsonify(get_backtest_stats())
-
-
-@app.route("/api/worldcup/import", methods=["POST"])
-def api_wc_import():
-    """Import/refresh WC squads into DB and match with our player data."""
-    from scraper.worldcup import import_squads
-    result = import_squads()
-    return jsonify(result)
-
-
-@app.route("/api/worldcup/enrich", methods=["POST"])
-def api_wc_enrich():
-    """Search Sportmonks for unmatched WC players and fetch their stats."""
-    from scraper.worldcup import enrich_unmatched_players
-    result = enrich_unmatched_players()
-    return jsonify(result)
-
-
-@app.route("/api/worldcup/rankings")
-def api_wc_rankings():
-    """Get all WC squads ranked by average player rating."""
-    from scraper.worldcup import get_all_squads_summary
-    return jsonify(get_all_squads_summary())
-
-
-@app.route("/api/worldcup/squad/<country>")
-def api_wc_squad(country):
-    """Get a specific country's WC squad with matched stats."""
-    from scraper.worldcup import get_squad
-    return jsonify(get_squad(country))
-
-
-@app.route("/api/worldcup/top-scorers")
-def api_wc_top_scorers():
-    """Top WC scorer candidates based on club stats."""
-    from scraper.worldcup import get_top_scorers
-    limit = request.args.get("limit", 20, type=int)
-    return jsonify(get_top_scorers(limit))
-
-
-@app.route("/api/worldcup/top-cards")
-def api_wc_top_cards():
-    """Top WC card candidates based on club stats."""
-    from scraper.worldcup import get_top_card_candidates
-    limit = request.args.get("limit", 20, type=int)
-    return jsonify(get_top_card_candidates(limit))
-
-
-@app.route("/api/worldcup/calendar")
-def api_wc_calendar():
-    """WC match calendar."""
-    from scraper.worldcup import get_calendar
-    phase = request.args.get("phase")
-    return jsonify(get_calendar(phase))
 
 
 @app.route("/api/today-lineups")

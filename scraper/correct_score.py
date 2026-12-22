@@ -50,7 +50,6 @@ class CorrectScoreAnalyzer:
         "england_championship": "ELC",
         "portugal_primeira_liga": "PPL",
         "brazil_serie_a": "BSA",
-        "world_cup": "WC",
     }
 
     def __init__(self, fd_api_key: str):

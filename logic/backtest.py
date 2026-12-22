@@ -94,7 +94,7 @@ class _Finder:
         hint = (league or "").lower().replace(" ", "_")
         ordered = sorted(LEAGUE_CODES.items(), key=lambda kv: not (hint and hint in kv[0]))
         for league_key, code in ordered:
-            if code == "WC" or (only and code != only):
+            if only and code != only:
                 continue
             # Partite di prima dell'inizio stagione: lista della stagione precedente
             start = self.season_start(code)

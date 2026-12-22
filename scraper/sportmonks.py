@@ -38,7 +38,6 @@ FD_LEAGUE_CODES = {
     "brazil_serie_a": "BSA",
     "denmark_superliga": "DSU",
     "scotland_premiership": "SPL",
-    "world_cup": "WC",
 }
 
 # ── Sofascore tournament IDs ──

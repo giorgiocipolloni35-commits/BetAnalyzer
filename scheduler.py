@@ -95,8 +95,6 @@ def run_nightly():
         from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES
         pa = PenaltyAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY"))
         for league_key in LEAGUE_CODES:
-            if league_key == "world_cup":
-                continue
             code = LEAGUE_CODES[league_key]
             try:
                 # Rose aggiornate prima dei dettagli: servono a collegare i giocatori

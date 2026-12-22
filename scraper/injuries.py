@@ -27,7 +27,6 @@ TRANSFERMARKT_LEAGUES = {
     "portugal_primeira_liga": "PO1",
     "brazil_serie_a": "BRA1",
     "champions_league": None,   # No injury page for CL
-    "world_cup": None,
 }
 
 HEADERS = {

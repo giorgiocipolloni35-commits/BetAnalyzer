@@ -25,7 +25,6 @@ LEAGUE_CODES = {
     "england_championship": "ELC",
     "portugal_primeira_liga": "PPL",
     "brazil_serie_a": "BSA",
-    "world_cup": "WC",
 }
 
 LEAGUE_NAMES = {
