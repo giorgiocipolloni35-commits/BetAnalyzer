@@ -1275,6 +1275,29 @@ def save_scan(source: str, leagues: list[str], matches: list) -> int:
         conn.close()
 
 
+def note_changed_advice(matches) -> int:
+    """Se un'analisi di prima consigliava l'opposto sulla stessa partita, lo scrive nel
+    consiglio nuovo: quando l'AI cambia idea il consiglio vale poco."""
+    from models.match import can_both_win
+    conn = _get_conn()
+    changed = 0
+    try:
+        for m in matches:
+            old = conn.execute("""SELECT p.market, MAX(s.timestamp) AS ts FROM predictions p JOIN scans s ON s.id = p.scan_id
+                                  WHERE p.home_team = ? AND p.away_team = ? AND SUBSTR(p.match_date, 1, 10) = ?
+                                  GROUP BY p.market ORDER BY ts DESC""",
+                               (m.home_team, m.away_team, (m.commence_time or "")[:10])).fetchall()
+            for r in m.recommendations:
+                rival = next((o for o in old if not can_both_win(o["market"], r.market)), None) if r.play else None
+                if rival:
+                    day = f"{rival['ts'][8:10]}/{rival['ts'][5:7]}"
+                    r.reasoning += f"\n[⚠ L'analisi del {day} consigliava {rival['market']}: l'AI ha cambiato idea, consiglio poco affidabile]"
+                    changed += 1
+    finally:
+        conn.close()
+    return changed
+
+
 def list_scans(limit: int = 50) -> list[dict]:
     conn = _get_conn()
     rows = conn.execute("""

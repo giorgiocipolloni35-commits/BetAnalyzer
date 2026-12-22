@@ -213,6 +213,31 @@ class Match:
         return next((r for r in self.recommendations if r.market.upper() == market_name.upper()), None)
 
 
+def can_both_win(market_a, market_b):
+    """Esiste un risultato che fa vincere tutti e due i mercati? (1 e 2: no; 1 e Over 2,5: sì)"""
+    from db.database import determine_result
+    unknown = determine_result(market_a, 0, 0) is None or determine_result(market_b, 0, 0) is None
+    return unknown or any(determine_result(market_a, h, a) == "W" == determine_result(market_b, h, a)
+                          for h in range(8) for a in range(8))
+
+
+def keep_compatible(recommendations):
+    """Fra i "gioca" della stessa partita che si escludono a vicenda resta quello col voto più
+    alto: succedeva in 48 analisi su 244 (es. 1 e 2 insieme)."""
+    kept = []
+    for r in sorted((r for r in recommendations if r.play), key=lambda r: -r.value_rating):
+        rival = next((k for k in kept if not can_both_win(k.market, r.market)), None)
+        if rival is None:
+            kept.append(r)
+        else:
+            r.play = False
+            r.confidence = "Basso"
+            r.value_rating = min(r.value_rating, 4.0)
+            r.reasoning += f"\n[SKIP: si esclude con {rival.market}, che ha un voto più alto]"
+    recommendations.sort(key=lambda r: (r.play, r.value_rating), reverse=True)
+    return recommendations
+
+
 @dataclass
 class Recommendation:
     play: bool                # True = consigliato

@@ -311,6 +311,12 @@ def load_data(force: bool = False, source: str = "sofascore"):
             balance = get_openrouter_balance(OPENROUTER_KEY)
             logger.info(f"Saldo OpenRouter: usato=${balance['usage']} residuo=${balance['remaining']}")
 
+            try:
+                from db.database import note_changed_advice
+                note_changed_advice(matches)
+            except Exception as e:
+                logger.warning("Confronto con i consigli precedenti non riuscito: %s", e)
+
             # Salva scansione nel DB
             from db.database import save_scan
             scan_id = save_scan(source, selected_leagues, matches)

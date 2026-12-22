@@ -10,7 +10,7 @@ import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from openai import OpenAI
-from models.match import Match, Recommendation
+from models.match import Match, Recommendation, keep_compatible
 from scraper.penalties import PenaltyAnalyzer
 
 
@@ -552,8 +552,7 @@ def analyze_match(match: Match, client: OpenAI, model: str,
             )
             recommendations.append(rec)
 
-        recommendations.sort(key=lambda r: (r.play, r.value_rating), reverse=True)
-        return recommendations
+        return keep_compatible(recommendations)
 
     except Exception as e:
         logger.error(f"Errore analisi AI {match.home_team} vs {match.away_team}: {e}")
