@@ -416,7 +416,7 @@ class ScorerAnalyzer:
     @staticmethod
     def _build_player_goal_stats(cache: dict, current_ids: set = None, squads: dict = None) -> dict:
         """Build per-player goal stats from cache.
-        Excludes OWN_GOAL type.
+        Gli autogol non contano.
 
         current_ids: id delle partite della stagione in corso. Gol, rigori,
         presenze e astinenza sono SOLO di quest'anno; la stagione scorsa entra
@@ -434,7 +434,7 @@ class ScorerAnalyzer:
             away_id = detail.get("away_id")
 
             for goal in detail.get("goals", []):
-                if goal.get("type") == "OWN_GOAL":
+                if goal.get("type") in ("OWN", "OWN_GOAL"):  # nei dati si chiama "OWN"
                     continue
 
                 sid = goal.get("scorer_id")
