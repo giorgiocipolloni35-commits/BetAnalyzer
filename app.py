@@ -2005,11 +2005,24 @@ def api_multipla(league_key):
         return jsonify({"success": False, "error": str(e)})
 
 
+def _likely_to_play(pick) -> bool:
+    """False per chi è assente, in panchina o fuori, e per chi di solito parte dalla panchina
+    finché la formazione ufficiale non lo dà titolare."""
+    return not (pick.get("absent") or pick.get("lineup_status") in ("bench", "out")
+                or (pick.get("usually_bench") and pick.get("lineup_status") != "starter"))
+
+
+def _reserves_last(matches_data):
+    """Marcatori: la percentuale vale se il giocatore parte titolare. Con le riserve mescolate, il
+    primo nome era una riserva in 396 partite su 1.623 (23/12/2026). Restano in lista, ma sotto."""
+    for m in matches_data:
+        m["top_picks"] = sorted(m.get("top_picks", []), key=lambda p: not _likely_to_play(p))
+
+
 def _available(pick) -> bool:
     """Giocatore utilizzabile in una schedina: non assente, non in dubbio, non in panchina o fuori
     (se la formazione non c'è ancora: non uno che di solito parte dalla panchina)."""
-    return not (pick.get("absent") or pick.get("doubtful") or pick.get("lineup_status") in ("bench", "out")
-                or (pick.get("usually_bench") and pick.get("lineup_status") != "starter"))
+    return _likely_to_play(pick) and not pick.get("doubtful")
 
 
 def _mark_absent_players(matches_data, league_key: str = ""):
@@ -2282,7 +2295,8 @@ def api_marcatori(league_key):
             near = [m for m in all_matches if (m.get("utcDate") or "") <= limit]
             all_matches = near or sorted(all_matches, key=lambda x: x.get("utcDate") or "")[:30]
             # Sort by top pick probability and take best 10 matches
-            all_matches.sort(key=lambda x: max((p["probability"] for p in x.get("top_picks", [])), default=0), reverse=True)
+            all_matches.sort(key=lambda x: max((p["probability"] for p in x.get("top_picks", []) if _likely_to_play(p)),
+                                               default=0), reverse=True)
             matches_out = all_matches[:10]
             # Then sort these 10 chronologically
             matches_out.sort(key=lambda x: x.get("utcDate") or "")
@@ -2301,6 +2315,7 @@ def api_marcatori(league_key):
                 add_scorer_odds(matches_out, league_key, ODDS_API_KEY, cache_only=True)
             except Exception as e:
                 logger.warning("Marcatori: quote non aggiunte: %s", e)
+        _reserves_last(matches_out)
 
         return jsonify({"success": True, "data": matches_out,
                         "injuries_warning": _injuries_warning(league_key)})
