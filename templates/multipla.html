@@ -23,6 +23,12 @@
     .conf-high { background: #22c55e; }
     .conf-mid { background: #f59e0b; }
     .conf-low { background: #ef4444; }
+    @media (max-width: 768px) {
+        .multi-pick-row { flex-wrap: wrap; }
+        .multi-pick-match-box { flex: 1 0 70%; }
+        .multi-pick-match { white-space: normal; }
+        .multi-pick-bet { flex: 1 1 55%; text-align: left; }
+    }
 </style>
 <section class="rigori-page">
     <div class="rigori-header">
@@ -115,9 +121,9 @@
     }
 
     function evText(c) {
-        if (c.expected_return == null) return 'Resa media: dipende dalle quote del tuo bookmaker';
-        var r = Math.round((c.expected_return - 1) * 100);
-        return 'Resa media: ' + (r >= 0 ? '+' : '') + r + '% della puntata';
+        if (c.expected_return == null) return 'Resa: conviene solo se il tuo bookmaker paga più di ' + (100 / c.combined_prob).toFixed(2).replace('.', ',') + ' in tutto';
+        var back = Math.round(c.expected_return * 100);
+        return (back < 100 ? '⚠ In perdita: ' : '') + 'ogni 100 € giocati ne tornano in media ' + back;
     }
 
     function renderCombo(ct, combo) {
@@ -204,7 +210,7 @@
 
                 // Combo cards
                 var comboTypes = [
-                    {key: 'sicura', title: '🛡 Schedina PIÙ PROBABILE', desc: 'i 4 eventi più probabili, uno per partita — quota bassa, e si perde comunque spesso', color: '#22c55e'},
+                    {key: 'sicura', title: '🛡 Schedina PIÙ PROBABILE', desc: 'i 4 eventi più probabili, uno per partita. Probabile non vuol dire conveniente: ogni evento in più aggiunge il margine del bookmaker', color: '#22c55e'},
                     {key: 'value', title: '💎 Schedina VALUE', desc: 'solo eventi con quota vera che paga più del rischio (probabilità × quota sopra 1)', color: '#3b82f6',
                      empty: 'Oggi nessun evento con quota vera paga più del rischio: niente schedina value.'},
                     {key: 'rischio', title: '🔥 Schedina RISCHIO', desc: '4 eventi a quota alta (probabilità 20-40%), prima quelli con quota vera — si vince di rado', color: '#ef4444'},
