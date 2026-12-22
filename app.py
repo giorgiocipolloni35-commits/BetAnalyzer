@@ -3836,10 +3836,6 @@ def team_detail(team_id):
     betting_stats = rm.get_team_betting_stats(team_id, league_code)
     top_scores = rm.frequent_scores(team_id, league_code)
 
-    # Formation stats from DB
-    from db.database import get_team_formations
-    formation_stats = get_team_formations(team_id)
-
     # Squad market value from TM
     squad_value = None
     try:
@@ -3891,7 +3887,6 @@ def team_detail(team_id):
                          betting_stats=betting_stats,
                          top_scores=top_scores,
                          dream_team=dream_team,
-                         formation_stats=formation_stats,
                          squad_value=squad_value,
                          state=_state)
 
