@@ -276,24 +276,29 @@
 
     <!-- CLV Panel -->
     <div class="glass-card" id="clvPanel" style="display:none; margin-bottom: 20px;">
-        <h3 style="margin: 0 0 12px 0; font-size: 15px; color: #a78bfa;">📈 Closing Line Value (CLV)</h3>
+        <h3 style="margin: 0 0 12px 0; font-size: 15px; color: #a78bfa;">📈 Quota presa contro quota finale</h3>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px;">
             <div class="stat-card">
                 <div class="value" id="clvAvg">-</div>
-                <div class="label">CLV Medio</div>
+                <div class="label">Contro l'ultima quota</div>
             </div>
             <div class="stat-card">
                 <div class="value" id="clvBeats">-</div>
-                <div class="label">Batti la Linea</div>
+                <div class="label">Volte in cui hai preso di più</div>
+            </div>
+            <div class="stat-card">
+                <div class="value" id="clvFair">-</div>
+                <div class="label">Contro la quota giusta</div>
             </div>
             <div class="stat-card">
                 <div class="value" style="color: #94a3b8;" id="clvTracked">-</div>
-                <div class="label">Giocate Tracciate</div>
+                <div class="label">Giocate misurate</div>
             </div>
         </div>
         <div id="clvVerdict" style="margin-top: 10px; padding: 8px 14px; border-radius: 8px; background: rgba(255,255,255,0.03); font-size: 13px; color: #94a3b8;"></div>
         <div style="margin-top: 8px; font-size: 11px; color: #475569;">
-            Il CLV misura se hai giocato a quote migliori o peggiori della chiusura. Un CLV positivo costante = edge reale sui bookmaker.
+            Ultima quota = quella salvata prima del calcio d'inizio. Per cartellini e marcatori è la media dei bookmaker inglesi, non Snai, e c'è solo se il giocatore era titolare.
+            Quota giusta = la stessa quota senza il margine del bookmaker (per i cartellini circa 22%; per i marcatori non è misurato). Prendere più della quota giusta non garantisce di vincere, ma è un segnale che arriva molto prima dei profitti.
         </div>
     </div>
 
@@ -547,6 +552,12 @@ function renderStats(s) {
         beatsEl.textContent = clv.beats_pct + '%';
         beatsEl.style.color = clv.beats_pct >= 50 ? 'var(--accent-green)' : 'var(--accent-red)';
 
+        const fairEl = document.getElementById('clvFair');
+        if (clv.avg_fair !== null) {
+            fairEl.textContent = (clv.avg_fair >= 0 ? '+' : '') + clv.avg_fair + '%';
+            fairEl.style.color = clv.avg_fair >= 0 ? 'var(--accent-green)' : 'var(--accent-red)';
+        }
+
         document.getElementById('clvTracked').textContent = clv.total_tracked;
         document.getElementById('clvVerdict').textContent = clv.verdict || '';
     }
@@ -614,8 +625,8 @@ function renderBets(bets) {
         if (b.clv !== null && b.clv !== undefined) {
             const clvColor = b.clv >= 0 ? '#22c55e' : '#ef4444';
             const clvSign = b.clv >= 0 ? '+' : '';
-            const clvIcon = b.clv >= 0 ? '📈' : '📉';
-            clvHtml = `<span style="font-size:11px;padding:2px 8px;border-radius:6px;background:${b.clv >= 0 ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)'};color:${clvColor};font-weight:600;white-space:nowrap;" title="CLV: hai giocato a ${b.odds.toFixed(2)}, chiusura a ${(b.closing_odds||0).toFixed(2)}">${clvIcon} ${clvSign}${b.clv.toFixed(1)}%</span>`;
+            const fairText = b.closing_fair ? `, quota giusta ${b.closing_fair.toFixed(2)}` : '';
+            clvHtml = `<span style="font-size:11px;padding:2px 8px;border-radius:6px;background:${b.clv >= 0 ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)'};color:${clvColor};font-weight:600;white-space:nowrap;" title="Hai preso ${b.odds.toFixed(2)}, ultima quota ${b.closing_odds.toFixed(2)}${fairText}">finale ${b.closing_odds.toFixed(2)} (${clvSign}${b.clv.toFixed(0)}%)</span>`;
         }
 
         return `<div class="bet-item">
