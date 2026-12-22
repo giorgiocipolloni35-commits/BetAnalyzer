@@ -341,43 +341,41 @@ class RosterManager:
         }
 
     def get_upcoming_predictions(self):
+        """Over e Gol/Gol delle prossime partite, con le stesse stime di Risultato Esatto (dalle
+        quote, se ci sono). Prima era la media delle percentuali delle due squadre: quando
+        diceva 73% succedeva il 60-62%."""
+        from scraper.correct_score import CorrectScoreAnalyzer
+        cs = object.__new__(CorrectScoreAnalyzer)
+        cs.pa = self.pa
         predictions = []
-        for league_key, league_code in LEAGUE_CODES.items():
-            resp = self.pa._get(f"/competitions/{league_code}/matches", {"status": "SCHEDULED"})
-            if not resp: continue
-            matches = resp.get("matches", [])[:15]
+        for league_key in LEAGUE_CODES:
+            try:
+                matches = cs.analyze_league(league_key).get("matches", [])[:15]
+            except Exception as e:
+                logger.warning("Betting Tips, %s non disponibile: %s", league_key, e)
+                continue
             for m in matches:
-                h_team, a_team = m.get("homeTeam", {}), m.get("awayTeam", {})
-                h_id, a_id = h_team.get("id"), a_team.get("id")
-                if not h_id or not a_id: continue
-                h_stats = self.get_team_betting_stats(h_id, league_code)
-                a_stats = self.get_team_betting_stats(a_id, league_code)
-                if h_stats and a_stats:
-                    avg_o25 = (h_stats["over25_pct"] + a_stats["over25_pct"]) / 2
-                    avg_btts = (h_stats["btts_pct"] + a_stats["btts_pct"]) / 2
-                    avg_o15 = (h_stats["over15_pct"] + a_stats["over15_pct"]) / 2
-                    tips, max_prob = [], 0
-                    if avg_o25 > 60: tips.append({"tip": "Over 2.5", "prob": round(avg_o25), "color": "#ef4444"}); max_prob = max(max_prob, avg_o25)
-                    elif avg_o15 > 75: tips.append({"tip": "Over 1.5", "prob": round(avg_o15), "color": "#3b82f6"}); max_prob = max(max_prob, avg_o15)
-                    if avg_btts > 60: tips.append({"tip": "Gol / Gol", "prob": round(avg_btts), "color": "#10b981"}); max_prob = max(max_prob, avg_btts)
-                    
-                    # Tolti "Rigore SI 65%" (numero fisso: su 572 partite con quella regola è uscito
-                    # il 20%) e "Ribaltone SI" (diceva in media 58%, usciva il 16%)
-
-                    # Scoreflow Prediction
-                    top_scores = self.predict_correct_score(h_stats, a_stats)
-                    score_tips = [s["score"] for s in top_scores]
-
-                    if tips:
-                        predictions.append({
-                            "league": league_key.replace("_", " ").title(), 
-                            "utcDate": m.get("utcDate"), 
-                            "home_team": h_team.get("name"), 
-                            "away_team": a_team.get("name"), 
-                            "tips": tips, 
-                            "max_prob": max_prob,
-                            "top_scores": score_tips
-                        })
+                agg = m["aggregates"]
+                low = sum(c for i, row in enumerate(m["grid"]) for j, c in enumerate(row) if i + j < 2)
+                over15 = 100 - 100 * low / (sum(map(sum, m["grid"])) or 100)
+                tips = []
+                if agg["over_25"] > 60:
+                    tips.append({"tip": "Over 2.5", "prob": round(agg["over_25"]), "color": "#ef4444"})
+                elif over15 > 75:
+                    tips.append({"tip": "Over 1.5", "prob": round(over15), "color": "#3b82f6"})
+                if agg["gg"] > 60:
+                    tips.append({"tip": "Gol / Gol", "prob": round(agg["gg"]), "color": "#10b981"})
+                if tips:
+                    predictions.append({
+                        "league": league_key.replace("_", " ").title(),
+                        "utcDate": m["utcDate"],
+                        "home_team": m["home_team"],
+                        "away_team": m["away_team"],
+                        "tips": tips,
+                        "max_prob": max(t["prob"] for t in tips),
+                        "from_odds": m.get("prob_source") == "quote",
+                        "top_scores": [c["score"] for c in m["top_scores"][:3]],
+                    })
         return sorted(predictions, key=lambda x: (x["utcDate"], -x["max_prob"]))
 
     def get_team_details(self, team_id: int):

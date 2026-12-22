@@ -43,7 +43,7 @@
         <header>
             <div>
                 <h1 style="margin: 0; font-size: 2.5rem; letter-spacing: -1px;">💡 Betting <span style="color: #3b82f6;">Tips</span></h1>
-                <p style="color: #94a3b8; margin: 5px 0 0 0;">Suggerimenti automatici basati sulle statistiche della stagione</p>
+                <p style="color: #94a3b8; margin: 5px 0 0 0;">Over e Gol/Gol più probabili delle prossime partite. Una percentuale alta non basta: conviene solo se la quota è più alta di 100 diviso la percentuale (es. 65% → sopra 1,54).</p>
             </div>
             <a href="{{ url_for('index') }}" class="back-btn">← Home</a>
         </header>
@@ -53,7 +53,7 @@
                 {% for p in predictions %}
                 <div class="prediction-card">
                     <div class="match-info">
-                        <span class="league-label">{{ p.league }}</span>
+                        <span class="league-label">{{ p.league }} · {{ "stima dalle quote" if p.from_odds else "stima del modello, meno precisa" }}</span>
                         <div class="match-teams">{{ p.home_team }} <span style="color: #475569; margin: 0 10px;">vs</span> {{ p.away_team }}</div>
                         <div class="match-date">
                             <i class="far fa-calendar-alt"></i> 
