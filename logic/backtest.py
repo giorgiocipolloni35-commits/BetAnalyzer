@@ -186,6 +186,67 @@ def settle_pending(pa=None, fetch_details=False):
     return settled
 
 
+RESULT_MARKETS = {"1": "1", "X": "X", "2": "2", "over25": "OVER 2.5", "under25": "UNDER 2.5", "gg": "GG", "ng": "NG"}
+
+
+def _single_result(bet, finder):
+    """Esito di una giocata singola: (True vinta, False persa, None da aspettare o controllare, nota).
+    Giocatore: si perde solo se è partito titolare; se non ha giocato Snai di solito rimborsa."""
+    from db.database import determine_result
+    from logic.match_report import find_player
+    found = finder.find(bet["home_team"], bet["away_team"], bet.get("league"), _parse_dt(bet["match_date"]))
+    if not found:
+        return None, None
+    code, m = found
+    if bet["bet_type"] in RESULT_MARKETS:
+        ft = (m.get("score") or {}).get("fullTime") or {}
+        if ft.get("home") is None or ft.get("away") is None:
+            return None, None
+        return determine_result(RESULT_MARKETS[bet["bet_type"]], ft["home"], ft["away"]) == "W", None
+    if bet["bet_type"] not in ("card", "goal") or not bet.get("player_name"):
+        return None, None
+    d = finder.cache_for(code).get(str(m["id"]))
+    if not d or not d.get("lineup_ids"):
+        return None, None
+    if bet["bet_type"] == "card":
+        done = [{"name": c["player"]} for c in d.get("cards", []) if c.get("player")]
+    else:
+        done = [{"name": g["scorer"]} for g in d.get("goals", [])
+                if g.get("scorer") and g.get("type") not in ("OWN", "OWN_GOAL")]
+    done = list({x["name"]: x for x in done}.values())  # chi segna due volte è una persona sola
+    if find_player(bet["player_name"], done):
+        return True, None
+    starters = [{"name": (d.get("players") or {}).get(str(i), {}).get("name", "")} for i in d["lineup_ids"]]
+    if find_player(bet["player_name"], starters):
+        return False, None
+    return None, f"{bet['player_name']} non risulta titolare: da controllare"
+
+
+def settle_single_bets(pa=None):
+    """Chiude da sole le giocate singole di "Le mie giocate": risultato, cartellino, marcatore."""
+    from db.database import get_bets, settle_bet, _get_conn
+    now = datetime.now(timezone.utc)
+    bets = [b for b in get_bets(status="pending") if not b.get("legs_json")
+            and (_parse_dt(b["match_date"]) or now) < now - timedelta(hours=3)]
+    if not bets:
+        return 0
+    finder, closed = _Finder(pa), 0
+    for b in bets:
+        won, note = _single_result(b, finder)
+        if won is None:
+            if note and note != b.get("note"):
+                conn = _get_conn()
+                conn.execute("UPDATE my_bets SET note = ? WHERE id = ?", (note, b["id"]))
+                conn.commit()
+                conn.close()
+            continue
+        settle_bet(b["id"], "won" if won else "lost",
+                   round(b["stake"] * (b["odds"] - 1), 2) if won else -b["stake"], "chiusa in automatico")
+        closed += 1
+    logger.info(f"Giocate singole: chiuse {closed} su {len(bets)} aperte")
+    return closed
+
+
 def settle_card_bets(pa=None):
     """Chiude da sole le giocate cartellini registrate dalla schedina.
     Vinta se tutti i giocatori sono stati ammoniti; persa se almeno uno è partito
