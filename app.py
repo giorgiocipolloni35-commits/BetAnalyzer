@@ -1232,6 +1232,65 @@ def scans_page():
     return render_template("scans.html", scans=scans, state=_state)
 
 
+def _upcoming(matches, hours=2):
+    """Partite non ancora finite (iniziate da meno di due ore), in ordine di data."""
+    limit = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M")
+    return sorted((m for m in matches if (m.commence_time or "") >= limit), key=lambda m: m.commence_time)
+
+
+def _restore_last_scan():
+    """Dopo un riavvio la Dashboard era vuota: riparte dall'ultima analisi salvata, con le sole
+    partite ancora da giocare. Non fa richieste e non spende crediti AI."""
+    from db.database import list_scans, load_scan
+    from models.match import keep_compatible
+    last = next(iter(list_scans(limit=1)), None)
+    if not last:
+        return
+    matches = _upcoming(load_scan(last["id"]))
+    if not matches:
+        return
+    for m in matches:
+        keep_compatible(m.recommendations)
+    t = last["timestamp"]
+    with _lock:
+        if _state["matches"] or _state["loading"]:
+            return
+        _state["matches"] = matches
+        _state["source"] = last["source"]
+        _state["selected_leagues"] = last["leagues"]
+        _state["last_update"] = f"{t[8:10]}/{t[5:7]}/{t[:4]} {t[11:16]} UTC (analisi salvata: quote di quel momento)"
+    logger.info("Dashboard: riprese %d partite dall'analisi #%s", len(matches), last["id"])
+
+
+try:
+    _restore_last_scan()
+except Exception as e:
+    logger.warning("Ultima analisi non ripresa: %s", e)
+
+
+def _value_matches():
+    """Partite per la pagina Value: quelle della Dashboard; se è vuota, le quote già scaricate
+    di The Odds API (lettura da disco, nessuna richiesta). Restituisce (partite, ora delle quote)."""
+    if _state["matches"]:
+        return _state["matches"], None
+    from logic.market_probs import saved_odds
+    from scraper.odds_api import CACHE_DIR, LEAGUES
+    out, stamps = [], []
+    for key in LEAGUE_KEYS_ALL:
+        try:
+            found = _upcoming(saved_odds(key), hours=0)
+        except Exception as e:
+            logger.warning("Value, quote di %s non lette: %s", key, e)
+            continue
+        path = CACHE_DIR / f"{LEAGUES[key][0]}.json" if key in LEAGUES else None
+        if found:
+            out += found
+            if path and path.exists():
+                stamps.append(path.stat().st_mtime)
+    when = datetime.fromtimestamp(min(stamps), timezone.utc).strftime("%d/%m %H:%M UTC") if stamps else None
+    return sorted(out, key=lambda m: m.commence_time)[:60], when
+
+
 @app.route("/scans/<int:scan_id>")
 def load_scan_route(scan_id):
     from db.database import load_scan, get_scan_info
@@ -1411,7 +1470,7 @@ def api_xg_ev():
     from scraper.correct_score import CorrectScoreAnalyzer
     csa = CorrectScoreAnalyzer(FOOTBALL_DATA_KEY)
 
-    matches = _state["matches"]
+    matches = _value_matches()[0] if request.args.get("value") else _state["matches"]
     if not matches:
         return jsonify({"success": True, "data": {}})
 
@@ -1439,9 +1498,16 @@ def api_xg_ev():
                 key = cm["home_team"].strip().lower() + "_" + cm["away_team"].strip().lower()
                 cs_lookup[key] = cm
 
+            from logic.market_probs import find_match
+            by_id = {}
+            for cm in cs_matches:  # nomi diversi fra le fonti ("Inter Milan" / "FC Internazionale")
+                hit = find_match(cm["home_team"], cm["away_team"], cm.get("utcDate"), league_matches)
+                if hit:
+                    by_id[hit.id] = cm
+
             for m in league_matches:
                 key = m.home_team.strip().lower() + "_" + m.away_team.strip().lower()
-                cm = cs_lookup.get(key)
+                cm = cs_lookup.get(key) or by_id.get(m.id)
                 # Fuzzy fallback: containment match
                 if not cm:
                     mh = m.home_team.strip().lower()
@@ -1534,9 +1600,10 @@ def value_bets_page():
 @app.route("/api/matches-list")
 def api_matches_list():
     """Lightweight endpoint: returns match id, teams, league for current state."""
-    matches = _state.get("matches", [])
-    return jsonify({"success": True, "matches": [
-        {"id": m.id, "home_team": m.home_team, "away_team": m.away_team, "league": m.league}
+    matches, odds_time = _value_matches()
+    return jsonify({"success": True, "saved_odds_time": odds_time, "matches": [
+        {"id": m.id, "home_team": m.home_team, "away_team": m.away_team, "league": m.league,
+         "date": m.commence_time}
         for m in matches
     ]})
 

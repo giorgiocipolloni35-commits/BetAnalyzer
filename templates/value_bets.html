@@ -182,7 +182,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             for (const m of matchJson.matches) matchMap[m.id] = m;
         }
 
-        const resp = await fetch('/api/xg-ev');
+        const resp = await fetch('/api/xg-ev?value=1');
         const json = await resp.json();
         loading.style.display = 'none';
 
@@ -193,6 +193,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const evData = (json.success && json.data) ? json.data : {};
         const hasEvData = Object.keys(evData).length > 0;
+
+        if (matchJson.saved_odds_time) {
+            const note = document.createElement('p');
+            note.style.cssText = 'color:#94a3b8;font-size:0.85rem;line-height:1.5;margin:0 0 1rem;';
+            note.textContent = `La Dashboard è vuota: ecco le partite con le quote salvate più vecchie del ${matchJson.saved_odds_time}. Sono le migliori fra i bookmaker, non quelle di Snai: scrivi tu la quota di Snai nella casella e guarda se resta positiva.`;
+            grid.before(note);
+        }
 
         // Build cards: one per match, with model probs + odds inputs
         // If we have EV data from API, pre-fill odds; otherwise show empty inputs
@@ -222,7 +229,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <div class="vb-match-header">
                     <div>
                         <div class="vb-match-teams">${teams} ${sourceBadge}</div>
-                        <div class="vb-match-league">${league}</div>
+                        <div class="vb-match-league">${league}${match.date ? ' · ' + new Date(match.date).toLocaleString('it-IT', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : ''}</div>
                     </div>
                     ${xgHtml}
                 </div>
