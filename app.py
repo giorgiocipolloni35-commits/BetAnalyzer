@@ -1226,9 +1226,7 @@ def load_scan_route(scan_id):
 
 @app.route("/stats")
 def stats_page():
-    from db.database import get_stats
-    stats = get_stats()
-    return render_template("stats.html", stats=stats, state=_state)
+    return redirect("/backtest#consigli")  # unita a Backtest il 22/12/2026
 
 
 @app.route("/api/settle", methods=["POST", "GET"])
@@ -1240,7 +1238,7 @@ def api_settle():
         settle_predictions()
     except Exception as e:
         logger.error(f"Chiusura consigli non riuscita: {e}")
-    return redirect(url_for("stats_page"))
+    return redirect("/backtest#consigli")
 
 
 @app.route("/api/top-picks")
@@ -3959,7 +3957,8 @@ def api_settle_bet(bet_id):
 def backtest_page():
     """Taratura del modello, value bet simulate, CLV e resa delle giocate."""
     from logic.backtest import build_report
-    return render_template("backtest.html", r=build_report(), state=_state)
+    from db.database import get_stats
+    return render_template("backtest.html", r=build_report(), stats=get_stats(), state=_state)
 
 
 @app.route("/controlli")
