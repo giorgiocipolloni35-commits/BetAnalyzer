@@ -2335,18 +2335,13 @@ def api_custom_match_info():
     except ValueError:
         return jsonify({"success": False, "error": "Event ID deve essere numerico"})
 
-    import requests as _req
     from scraper.sportmonks import SportmonksClient
     ss = SportmonksClient()
-    headers = {"User-Agent": "Mozilla/5.0"}
-    proxies = ss._ss_proxies
 
+    # Stesso collegamento del resto del sito: con requests semplice Sofascore risponde 403
+    # e ogni partita risultava "non trovata"
     def _ss_get(path):
-        try:
-            r = _req.get(f"https://www.sofascore.com/api/v1{path}", headers=headers, proxies=proxies, timeout=15)
-            return r.json() if r.status_code == 200 else {}
-        except Exception:
-            return {}
+        return ss._ss_get(path) or {}
 
     # 1. Event details
     ev_data = _ss_get(f"/event/{event_id}")
@@ -2714,20 +2709,15 @@ def api_custom_match_analyze():
     if not OPENROUTER_KEY:
         return jsonify({"success": False, "error": "OPENROUTER_API_KEY non configurata"})
 
-    import requests as _req
     from scraper.sportmonks import SportmonksClient
     from scraper.cards import _load_tm_positions, _normalize_name
     ss = SportmonksClient()
-    headers = {"User-Agent": "Mozilla/5.0"}
-    proxies = ss._ss_proxies
     tm_positions = _load_tm_positions()
 
+    # Stesso collegamento del resto del sito: con requests semplice Sofascore risponde 403
+    # e ogni partita risultava "non trovata"
     def _ss_get(path):
-        try:
-            r = _req.get(f"https://www.sofascore.com/api/v1{path}", headers=headers, proxies=proxies, timeout=15)
-            return r.json() if r.status_code == 200 else {}
-        except Exception:
-            return {}
+        return ss._ss_get(path) or {}
 
     def _frac_to_dec(frac):
         if "/" in str(frac):
