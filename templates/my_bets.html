@@ -63,6 +63,12 @@
 
     @media (max-width: 768px) {
         .form-row { grid-template-columns: 1fr 1fr; }
+        .bet-list .bet-item { flex-wrap: wrap; gap: 0.6rem 0.9rem; }
+        .bet-list .bet-match { flex: 1 0 100%; }
+        .form-row .form-group, .form-row .form-control { min-width: 0; width: 100%; }
+        .filter-tabs { flex-wrap: wrap; }
+        #typeTable th, #typeTable td { padding-left: 2px !important; padding-right: 2px !important; font-size: 11.5px; }
+        #typeTable th:nth-child(3), #typeTable td:nth-child(3) { display: none; }
     }
 
     .form-group { display: flex; flex-direction: column; }
@@ -520,11 +526,11 @@ function renderStats(s) {
         const eur = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2).replace('.', ',') + '€';
         const tone = x => x >= 0 ? 'color:var(--accent-green)' : 'color:var(--accent-red)';
         document.getElementById('typePanel').style.display = 'block';
-        document.getElementById('typeTable').innerHTML = '<tr>' + ['Tipo', 'Vinte', 'Quota media', 'Puntato', 'Guadagno', 'Ogni 100€'].map((h, i) =>
+        document.getElementById('typeTable').innerHTML = '<tr>' + ['Tipo', 'Vinte', 'Puntato', 'Guadagno', 'Resa'].map((h, i) =>
                 `<th style="padding:4px 8px; text-align:${i ? 'right' : 'left'}; color:#94a3b8; font-weight:500; white-space:nowrap;">${h}</th>`).join('') + '</tr>'
             + s.by_type.map(t => '<tr>' + cell(getTypeBadge(t.bet_type), 'text-align:left;') + cell(`${t.won} su ${t.count}`)
-                + cell(t.avg_odds.toFixed(2).replace('.', ',')) + cell(t.staked.toFixed(2).replace('.', ',') + '€')
-                + cell(eur(t.profit), tone(t.profit)) + cell(t.roi === null ? '–' : eur(t.roi), t.roi === null ? '' : tone(t.roi)) + '</tr>').join('');
+                + cell(t.staked.toFixed(2).replace('.', ',') + '€')
+                + cell(eur(t.profit), tone(t.profit)) + cell(t.roi === null ? '–' : (t.roi >= 0 ? '+' : '−') + Math.round(Math.abs(t.roi)) + '%', t.roi === null ? '' : tone(t.roi)) + '</tr>').join('');
     } else {
         document.getElementById('typePanel').style.display = 'none';
     }

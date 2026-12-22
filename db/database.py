@@ -822,7 +822,7 @@ def get_bets_stats():
                                   FROM my_bets WHERE result IN ('won', 'lost') AND model_prob IS NOT NULL""").fetchone()
         by_type = [dict(r) for r in conn.execute("""
             SELECT bet_type, COUNT(*) AS count, SUM(result = 'won') AS won, ROUND(SUM(stake), 2) AS staked,
-                   ROUND(SUM(profit), 2) AS profit, ROUND(AVG(odds), 2) AS avg_odds
+                   ROUND(SUM(profit), 2) AS profit
             FROM my_bets WHERE result IN ('won', 'lost') GROUP BY bet_type ORDER BY count DESC, bet_type""")]
         for t in by_type:
             t["roi"] = round(100 * t["profit"] / t["staked"], 1) if t["staked"] else None

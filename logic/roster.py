@@ -1,11 +1,24 @@
 import os
 import json
+import math
 import logging
 import requests
 from datetime import datetime, timedelta
 from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES, current_season_only
 
 logger = logging.getLogger(__name__)
+
+def over_15(over_25):
+    """Over 1,5 (%) coerente con l'Over 2,5, che è già tarato: gol totali secondo Poisson."""
+    lo, hi = 0.05, 9.0
+    for _ in range(40):
+        t = (lo + hi) / 2
+        if 1 - math.exp(-t) * (1 + t + t * t / 2) < over_25 / 100:
+            lo = t
+        else:
+            hi = t
+    return 100 * (1 - math.exp(-lo) * (1 + lo))
+
 
 class RosterManager:
     def __init__(self, football_data_key: str):
@@ -356,8 +369,7 @@ class RosterManager:
                 continue
             for m in matches:
                 agg = m["aggregates"]
-                low = sum(c for i, row in enumerate(m["grid"]) for j, c in enumerate(row) if i + j < 2)
-                over15 = 100 - 100 * low / (sum(map(sum, m["grid"])) or 100)
+                over15 = over_15(agg["over_25"])
                 tips = []
                 if agg["over_25"] > 60:
                     tips.append({"tip": "Over 2.5", "prob": round(agg["over_25"]), "color": "#ef4444"})
