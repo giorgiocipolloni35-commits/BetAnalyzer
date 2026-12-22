@@ -1592,6 +1592,21 @@ class PenaltyAnalyzer:
         for (n, _), ks in known.items():
             if len(n.split()) >= 2:
                 by_name.setdefault(n, set()).update(ks)
+        # football-data a volte ha due id per la stessa persona ("Vitinha" e "Vitor Oliveira"):
+        # stesso nome, stessa squadra, mai insieme nella stessa partita → vale quello con più partite
+        seen_in, names_of = {}, {}
+        for mid, d in cache.items():
+            for k, v in (d.get("players") or {}).items():
+                if str(k).isdigit():
+                    seen_in.setdefault(int(k), set()).add(mid)
+                    names_of.setdefault(int(k), set()).add(_norm_person((v or {}).get("name") if isinstance(v, dict) else ""))
+        double = {}
+        for ks in known.values():
+            keep = max(ks, key=lambda k: (len(seen_in[k]), -k))
+            for k in ks - {keep}:
+                # un id usato anche da un'altra persona non si tocca: lo sistema repair_swapped_ids
+                if not seen_in[k] & seen_in[keep] and len(names_of[k]) == 1:
+                    double[k] = keep
         if current_ids is None:
             current_ids = self.current_season_ids(league_code)
         squads = {}
@@ -1621,10 +1636,10 @@ class PenaltyAnalyzer:
             for g in d.get("goals", []) + d.get("penalties", []):
                 if (g.get("scorer_id") or 0) < 0:
                     neg.setdefault(g["scorer_id"], (g.get("scorer"), g.get("team_id")))
-            if not neg:
-                continue
-            mapping = {}
             present = {int(k) for k in (d.get("players") or {}) if str(k).lstrip("-").isdigit()}
+            mapping = {k: double[k] for k in present if k in double and double[k] not in present}
+            if not neg and not mapping:
+                continue
             for pid, (name, tid) in neg.items():
                 found = match_in_squad(name, squad_of(tid)) if name else None
                 if not found and name:
@@ -1634,7 +1649,7 @@ class PenaltyAnalyzer:
                 if found and found.get("id") and found["id"] not in present \
                         and found["id"] not in mapping.values():
                     mapping[pid] = found["id"]
-            still += len(neg) - len(mapping)
+            still += sum(x not in mapping for x in neg)
             still_players.update(x for x in neg if x not in mapping)
             if not mapping:
                 continue
