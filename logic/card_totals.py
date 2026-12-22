@@ -17,6 +17,9 @@ HOME, AWAY = 0.94, 1.06
 W = [0.2339, 0.8315, 0.43, 0.1132, 0.2595, 0.0396, -0.3769, -0.074, -0.0275, 0.0447]
 CAL = {2.5: (0.3842, 0.7436), 3.5: (0.1927, 0.7831), 4.5: (0.0229, 0.7704), 5.5: (-0.1746, 0.7532)}
 LINES = (2.5, 3.5, 4.5, 5.5)
+# Livello del campionato in corso (23/12/2026): ogni stagione e ogni campionato fischiano a modo loro
+# (Serie A 2026/27: attesi 3,84, veri 3,32). Vedi league_level_factor.
+LEVEL_K, SKIP_FIRST = 40, 20
 LEVEL = 1.033   # 2023-27: gialli veri 4,10 contro 3,97 del modello prima della taratura
 BIG_RIVALRY = {frozenset(p) for p in (("real madrid", "barcelona"), ("inter", "juventus"), ("milan", "juventus"),
                                       ("liverpool", "manchester united"), ("arsenal", "manchester united"),
@@ -38,6 +41,13 @@ def _yellows_by_team(d):
     return out
 
 
+def _add_match(teams, lg, season, home_id, away_id, home_y, away_y):
+    for t, y, against in ((home_id, home_y, away_y), (away_id, away_y, home_y)):
+        s = teams.setdefault(t, {"cur": [0, 0, 0], "prev": [0, 0, 0]})[season]
+        s[0] += 1; s[1] += y; s[2] += against
+        lg[season][0] += 1; lg[season][1] += y
+
+
 def team_rates(cache, current_ids):
     """Per squadra: partite e gialli presi / fatti prendere, stagione in corso e scorsa.
     Più la media del campionato (gialli a squadra a partita) delle due stagioni."""
@@ -49,10 +59,7 @@ def team_rates(cache, current_ids):
             continue
         season = "cur" if current_ids is None or str(mid) in current_ids else "prev"
         y = _yellows_by_team(d)
-        for t, o in ((h, a), (a, h)):
-            s = teams.setdefault(t, {"cur": [0, 0, 0], "prev": [0, 0, 0]})[season]
-            s[0] += 1; s[1] += y.get(t, 0); s[2] += y.get(o, 0)
-            lg[season][0] += 1; lg[season][1] += y.get(t, 0)
+        _add_match(teams, lg, season, h, a, y.get(h, 0), y.get(a, 0))
     return teams, lg
 
 
@@ -78,6 +85,51 @@ def base_expected(home_id, away_id, teams, lg):
     return hf * aa / Lc * HOME + af * ha / Lc * AWAY
 
 
+def replay_season(matches, teams, lg, total_rounds):
+    """Rigioca la stagione: ogni giornata prevista solo con quelle prima. teams e lg arrivano con la
+    sola stagione scorsa. matches: [(giornata, casa, ospiti, gialli casa, gialli ospiti)].
+    Dopo ogni giornata dà (giornata, gialli attesi fin qui, gialli veri fin qui); le prime 20
+    partite non contano, perché la media del campionato non c'è ancora."""
+    rounds = {}
+    for m in matches:
+        rounds.setdefault(int(m[0]), []).append(m)
+    seen = 0
+    expected = actual = 0.0
+    for rnd in sorted(rounds):
+        for _, h, a, hy, ay in rounds[rnd]:
+            if seen >= SKIP_FIRST:
+                expected += _mu(base_expected(h, a, teams, lg), phase=rnd / total_rounds) * LEVEL
+                actual += hy + ay
+        for _, h, a, hy, ay in rounds[rnd]:
+            _add_match(teams, lg, "cur", h, a, hy, ay)
+            seen += 1
+        yield rnd, expected, actual
+
+
+def level_from(expected, actual):
+    """Rapporto veri/attesi, tirato verso 1 come se ci fossero altre LEVEL_K partite giuste."""
+    return (actual + 4 * LEVEL_K) / (expected + 4 * LEVEL_K)
+
+
+def league_level_factor(cache, current_ids, total_rounds):
+    """Quanto il modello va alzato o abbassato in questo campionato quest'anno (1 = va bene così)."""
+    if not current_ids or not total_rounds:
+        return 1.0
+    prev = {k: d for k, d in cache.items() if str(k) not in current_ids}
+    teams, lg = team_rates(prev, set())
+    matches = []
+    for k, d in cache.items():
+        h, a = d.get("home_id"), d.get("away_id")
+        if str(k) not in current_ids or h is None or a is None or not d.get("lineup_ids") or not d.get("matchday"):
+            continue
+        y = _yellows_by_team(d)
+        matches.append((d["matchday"], h, a, y.get(h, 0), y.get(a, 0)))
+    expected = actual = 0.0
+    for _, expected, actual in replay_season(matches, teams, lg, total_rounds):
+        pass
+    return level_from(expected, actual)
+
+
 def rivalry_kind(home_name, away_name, is_derby):
     h, a = (home_name or "").lower(), (away_name or "").lower()
     for pair in BIG_RIVALRY:
@@ -87,8 +139,7 @@ def rivalry_kind(home_name, away_name, is_derby):
     return "derby" if is_derby else None
 
 
-def predict(base, ref_mult=1.0, rivalry=None, p_home=None, p_away=None, phase=None):
-    """Atteso e probabilità (0-100) di superare ogni linea."""
+def _mu(base, ref_mult=1.0, rivalry=None, p_home=None, p_away=None, phase=None):
     ref_mult = min(max(ref_mult or 1.0, 0.6), 1.6)
     bal = abs(p_home - p_away) if p_home is not None and p_away is not None else 0.25
     ph = phase or 0.5
@@ -96,7 +147,12 @@ def predict(base, ref_mult=1.0, rivalry=None, p_home=None, p_away=None, phase=No
          1.0 if rivalry == "derby" else 0.0, 1.0 if rivalry == "grande rivalità" else 0.0,
          bal, bal * bal,
          1.0 if ph >= 0.9 else 0.0, 1.0 if 0.8 <= ph < 0.9 else 0.0, 1.0 if ph < 0.3 else 0.0]
-    mu = math.exp(sum(w * v for w, v in zip(W, x)))
+    return math.exp(sum(w * v for w, v in zip(W, x)))
+
+
+def predict(base, ref_mult=1.0, rivalry=None, p_home=None, p_away=None, phase=None, level=1.0):
+    """Atteso e probabilità (0-100) di superare ogni linea. level: vedi league_level_factor."""
+    mu = _mu(base, ref_mult, rivalry, p_home, p_away, phase) * level
     over = {}
     for line in LINES:
         k = int(line)

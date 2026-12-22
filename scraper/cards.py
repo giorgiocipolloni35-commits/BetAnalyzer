@@ -135,7 +135,8 @@ class CardAnalyzer:
         league_player_ypm = (_y / _n) if _n > 50 else 0.18
 
         # Gialli totali della partita: medie delle squadre (logic/card_totals.py)
-        from logic.card_totals import team_rates, base_expected, rivalry_kind, predict as predict_totals
+        from logic.card_totals import team_rates, base_expected, rivalry_kind, league_level_factor, \
+            predict as predict_totals
         totals_teams, totals_lg = team_rates(cache, current_ids)
 
         # Build player positions map
@@ -196,6 +197,7 @@ class CardAnalyzer:
 
         # Total matchdays in the season (for last-matchday detection, #8)
         total_matchdays = num_teams * 2 - 2 if num_teams > 1 else 38  # e.g. 38 for 20 teams
+        totals_level = league_level_factor(cache, current_ids, total_matchdays)
 
         # Build diffida status
         diffida_data = self.pa._build_diffida_status(cache, code, current_matchday, current_ids)
@@ -326,7 +328,7 @@ class CardAnalyzer:
                 ph_w, pa_w = win_probs.get((home_id, away_id), (None, None))
                 card_totals = predict_totals(base_expected(home_id, away_id, totals_teams, totals_lg),
                                              ref_mult=ref_multiplier, rivalry=rivalry_kind(home_name, away_name, is_derby),
-                                             p_home=ph_w, p_away=pa_w, phase=phase)
+                                             p_home=ph_w, p_away=pa_w, phase=phase, level=totals_level)
             except Exception as e:
                 logger.warning("Gialli totali non calcolati per %s-%s: %s", home_name, away_name, e)
                 card_totals = None
