@@ -275,6 +275,7 @@ document.addEventListener('DOMContentLoaded', function() {
             <span class="potential-win">Vincita Potenziale: <strong id="potential-win">€0.00</strong></span>
         </div>
     </div>
+    <div id="high-odds-warn" role="status" style="display:none; padding:6px 16px 10px; color:#fbbf24; font-size:0.8rem; text-align:center;">⚠ C'è un 1, X o 2 sopra quota 8: sulle partite passate, giocandole tutte, si perde in media il 21%.</div>
 </div>
 
 <script>
@@ -296,6 +297,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 multiplier *= parseFloat(cb.dataset.odds);
             }
         });
+
+        document.getElementById('high-odds-warn').style.display = selected.some(
+            cb => ['1', 'X', '2'].includes(cb.dataset.market) && parseFloat(cb.dataset.odds) > 8) ? 'block' : 'none';
 
         const count = selected.length;
         const stake = parseFloat(stakeInput.value) || 0;

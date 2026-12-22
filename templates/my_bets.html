@@ -339,6 +339,7 @@
                 <button class="btn-add" onclick="addBet()">+ Aggiungi</button>
             </div>
         </div>
+        <div id="highOddsWarn" role="status" style="display:none; margin-top:12px; padding:10px 14px; border-radius:8px; border:1px solid rgba(245,158,11,0.4); background:rgba(245,158,11,0.08); color:#fbbf24; font-size:13px; line-height:1.5;"></div>
     </div>
 
     <!-- Lista Giocate -->
@@ -386,7 +387,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('matchSelect').addEventListener('change', updatePlayers);
     document.getElementById('betType').addEventListener('change', togglePlayerField);
+    document.getElementById('betType').addEventListener('change', warnHighOdds);
+    document.getElementById('oddsInput').addEventListener('input', warnHighOdds);
 });
+
+// 1X2 sopra quota 8: sulle partite passate, giocandole tutte, si perde il 21%
+function warnHighOdds() {
+    const odds = parseFloat(document.getElementById('oddsInput').value.replace(',', '.'));
+    const high = ['1', 'X', '2'].includes(document.getElementById('betType').value) && odds > 8;
+    const box = document.getElementById('highOddsWarn');
+    box.style.display = high ? 'block' : 'none';
+    box.textContent = high ? '⚠ Quota molto alta. Nell\'1X2, sulle partite passate, giocare tutte le quote sopra 8 ha fatto perdere in media 21 € ogni 100 puntati. Sotto 1,60 la perdita era circa 2 €.' : '';
+}
 
 function togglePlayerField() {
     const type = document.getElementById('betType').value;
@@ -460,6 +472,7 @@ async function addBet() {
             // Reset form
             document.getElementById('oddsInput').value = '';
             document.getElementById('stakeInput').value = '';
+            warnHighOdds();
             loadBets();
         }
     } catch(e) {
