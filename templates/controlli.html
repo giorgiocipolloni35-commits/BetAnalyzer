@@ -80,7 +80,7 @@
     <h3>{{ title }}</h3>
     <div class="ck-line">{{ v.players }} {{ who }} con la quota in {{ v.matches }} partite, {{ v.hits }} {{ hit_word }}. {% if v.margin and v.margin > 0 %}Margine dei bookmaker su queste quote: circa {{ v.margin }}%.{% endif %}</div>
     <table class="ck-table" style="margin-top:0.5rem;max-width:640px">
-      <thead><tr><th></th><th>Nostre probabilità</th><th>Quote</th><th>Metà e metà</th></tr></thead>
+      <thead><tr><th></th><th>Nostre probabilità</th><th>Quote</th><th>Un quarto noi, tre quarti quote</th></tr></thead>
       <tbody>
         <tr><td>Ordine giusto <span class="muted">(50 = a caso)</span></td><td>{{ v.ours.auc }}</td><td>{{ v.book.auc }}</td><td>{{ v.blend.auc }}</td></tr>
         <tr><td>Meglio della media fissa</td><td>{{ "%+.1f"|format(v.ours.gain) }}%</td><td>{{ "%+.1f"|format(v.book.gain) }}%</td><td>{{ "%+.1f"|format(v.blend.gain) }}%</td></tr>

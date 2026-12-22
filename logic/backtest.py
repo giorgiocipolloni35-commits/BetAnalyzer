@@ -638,7 +638,8 @@ def _cards_vs_odds(rows):
     # Le quote hanno il margine dentro: un solo fattore le riporta alla media vera
     k = hits / sum(p for p, _ in book_raw) if hits else 1.0
     book = [(min(p * k, 0.95), h) for p, h in book_raw]
-    blend = [((a + b) / 2, h) for (a, h), (b, _) in zip(ours, book)]
+    from scraper.card_odds import BLEND_MODEL as W
+    blend = [(W * a + (1 - W) * b, h) for (a, h), (b, _) in zip(ours, book)]
     base = hits / len(rows)
     ll_base = _logloss([(base, h) for _, h in ours])
 

@@ -221,15 +221,16 @@ def add_scorer_odds(matches, league_key, api_key, cache_only=False):
                 pick["scorer_odds_books"] = len(values)
 
 
-# Miscela con le quote: dal vivo (238 titolari, 19/12/2026) le quote ordinano meglio di noi
-# (60 contro 57) e metà e metà sbaglia meno delle nostre sole (+1,1% contro -0,2%).
+# Miscela con le quote. Dal vivo su 417 titolari (22/12/2026) le quote da sole sbagliano meno di
+# metà e metà (+2,6% contro +1,9% sulla media fissa; noi +0,4%) e ordinano meglio (62,8 contro
+# 58,0): da qui un quarto noi e tre quarti quote. Da ricontrollare in Controlli dopo altri 300.
 # Margine dei bookmaker sui gialli circa 22%: la probabilità della quota è 1/quota / 1,22.
-BLEND_MODEL = 0.5
+BLEND_MODEL = 0.25
 BOOK_K = 1 / 1.22
 
 
 def blend(model_pct, odds):
-    """Probabilità (0-100) metà nostra e metà dei bookmaker, senza il loro margine."""
+    """Probabilità (0-100): un quarto nostra e tre quarti dei bookmaker, senza il loro margine."""
     book = min(100 * BOOK_K / odds, 95)
     return BLEND_MODEL * model_pct + (1 - BLEND_MODEL) * book
 
@@ -265,3 +266,5 @@ def add_card_odds(matches, league_key, api_key):
                     pick["probability"] = round(blend(pick["probability"], pick["card_odds"]))
                     if pick.get("adjusted_prob") is not None:
                         pick["adjusted_prob"] = pick["probability"] / 100
+        # Le quote contano anche nell'ordine (primi 3 delle email e della Multipla)
+        m.get("top_picks", []).sort(key=lambda p: -(p.get("probability") or 0))
