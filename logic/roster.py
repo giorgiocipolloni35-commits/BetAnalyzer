@@ -361,24 +361,9 @@ class RosterManager:
                     elif avg_o15 > 75: tips.append({"tip": "Over 1.5", "prob": round(avg_o15), "color": "#3b82f6"}); max_prob = max(max_prob, avg_o15)
                     if avg_btts > 60: tips.append({"tip": "Gol / Gol", "prob": round(avg_btts), "color": "#10b981"}); max_prob = max(max_prob, avg_btts)
                     
-                    # Ribaltone Alert Logic
-                    # If Home can comeback and Away suffers it, OR vice versa
-                    h_rib_si = h_stats.get("ribaltone_si_pct", 0)
-                    a_rib_sub = a_stats.get("ribaltone_sub_pct", 0)
-                    a_rib_si = a_stats.get("ribaltone_si_pct", 0)
-                    h_rib_sub = h_stats.get("ribaltone_sub_pct", 0)
-                    
-                    if (h_rib_si > 10 and a_rib_sub > 10) or (a_rib_si > 10 and h_rib_sub > 10):
-                        rib_prob = max(h_rib_si + a_rib_sub, a_rib_si + h_rib_sub)
-                        tips.append({"tip": "Ribaltone SI 🔄", "prob": round(min(85, rib_prob * 2)), "color": "#f59e0b"})
-                        max_prob = max(max_prob, rib_prob)
-                    
-                    # Penalty Magnet Alert
-                    h_pens_won = h_stats.get("pens_won", 0)
-                    a_pens_con = a_stats.get("pens_conceded", 0)
-                    if h_pens_won > 2 and a_pens_con > 2:
-                        tips.append({"tip": "Rigore SI 🎯", "prob": 65, "color": "#ec4899"})
-                    
+                    # Tolti "Rigore SI 65%" (numero fisso: su 572 partite con quella regola è uscito
+                    # il 20%) e "Ribaltone SI" (diceva in media 58%, usciva il 16%)
+
                     # Scoreflow Prediction
                     top_scores = self.predict_correct_score(h_stats, a_stats)
                     score_tips = [s["score"] for s in top_scores]
