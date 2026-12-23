@@ -461,6 +461,10 @@ class RosterManager:
                     "arrival_team_matches": 0, "arrival_team_wins": 0
                 }
         
+        # Le partite hanno i nomi di Sofascore, la rosa quelli di football-data: "Evan Ndicka" ed
+        # "Evan N'Dicka" sono lo stesso id. Solo col nome, chi aveva 11 presenze ne mostrava 0.
+        key_by_id = {p["id"]: p["name"] for p in squad_players}
+
         # Per la logica del loop sotto, definiamo sm_players per indicare che abbiamo una base
         sm_players = squad_players
         
@@ -568,7 +572,9 @@ class RosterManager:
                     # Se abbiamo Sportmonks, cerchiamo di mappare il giocatore per NOME
                     target_key = pid
                     if sm_players:
-                        if p_name.lower() in sm_names:
+                        if pid in key_by_id:   # stesso giocatore anche se il nome è scritto in un altro modo
+                            target_key = key_by_id[pid]
+                        elif p_name.lower() in sm_names:
                             target_key = next((k for k in roster_map.keys() if k.lower() == p_name.lower()), pid)
                         else:
                             # Se non è in Sportmonks, lo ignoriamo (per evitare allucinazioni 2024)
