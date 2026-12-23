@@ -899,53 +899,12 @@ class RosterManager:
                 player_data["injury_details"] = inj
                 break
 
-        # 3. RECUPERO DATI AVANZATI DAL DB (Nuova Logica Blindata)
-        import sqlite3
-        advanced_stats = None
-        try:
-            conn = sqlite3.connect('data/betanalyzer.db', timeout=30)
-            conn.row_factory = sqlite3.Row
-            cursor = conn.cursor()
-            # Normalizziamo la ricerca: prima per ID, poi per nome esatto, poi LIKE
-            cursor.execute("""
-                SELECT stats_json
-                FROM player_stats_cache
-                WHERE player_id = ?
-                ORDER BY season_id DESC LIMIT 1
-            """, (player_id,))
-            row = cursor.fetchone()
-            if not row:
-                # Cerca per nome nel DB (Sportmonks/Sofascore)
-                cursor.execute("""
-                    SELECT psc.stats_json
-                    FROM player_stats_cache psc
-                    JOIN player_info pi ON psc.player_id = pi.player_id
-                    WHERE pi.name = ? OR pi.name LIKE ?
-                    ORDER BY psc.season_id DESC LIMIT 1
-                """, (player_data['name'], f"%{player_data['name']}%"))
-                row = cursor.fetchone()
-            conn.close()
-
-            if row:
-                s_json = json.loads(row['stats_json'])
-                advanced_stats = self._map_sm_stats(s_json)
-
-            # --- FALLBACK LIVE DISABILITATO (troppo lento, causa timeout 10min+) ---
-            # Se non troviamo stats nel DB, mostriamo il giocatore senza stats avanzate
-            # piuttosto che bloccare la pagina con chiamate API Sportmonks lente
-            if not advanced_stats:
-                logger.info(f"Nessuna stat avanzata nel DB per {player_data['name']} (ID {player_id})")
-            # --------------------------------------
-
-        except Exception as e:
-            logger.error(f"Errore recupero stats avanzate per {player_id}: {e}")
-
-        player_data["advanced_stats"] = advanced_stats
-
-        if advanced_stats:
-            player_data["goals"] = advanced_stats["goals"]
-            player_data["assists"] = advanced_stats["assists"]
-            player_data["appearances"] = advanced_stats["appearances"]
+        # 3. Tiri, falli e recuperi di quest'anno. Presenze, gol e assist restano quelli contati
+        # dalle partite, uguali alla pagina della squadra.
+        from logic.season_stats import season_stats
+        stats = season_stats(player_data["name"], (bio or {}).get("dateOfBirth"), (team_info or {}).get("name"),
+                             league_key, team_stats.get("matches_played", 0))
+        player_data["advanced_stats"] = self._map_sm_stats(stats) if stats and stats.get("appearances") else None
 
         # 4. Prezzo Transfermarkt con la data
         from logic.market_values import find_price, load_values
