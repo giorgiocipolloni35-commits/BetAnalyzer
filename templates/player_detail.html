@@ -271,8 +271,8 @@
                 <div class="meta-badge">👕 Numero <strong>{{ player.bio.shirtNumber }}</strong></div>
                 {% endif %}
                 {% endif %}
-                {% if player.market_value %}
-                <div class="meta-badge" style="border-color: rgba(245, 158, 11, 0.3); background: rgba(245, 158, 11, 0.08);">💰 <strong style="color: #f59e0b;">{{ player.market_value }}</strong></div>
+                {% if player.price %}
+                <div class="meta-badge" style="border-color: rgba(245, 158, 11, 0.3); background: rgba(245, 158, 11, 0.08);">💰 <strong style="color: #f59e0b;">{{ player.price.text }}</strong> <span style="color: #94a3b8; font-size: 0.75rem;">TM {{ player.price.date }}</span></div>
                 {% endif %}
             </div>
         </div>

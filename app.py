@@ -3679,6 +3679,12 @@ def team_detail(team_id):
     players, team_stats, leaders = rm.get_roster_with_stats(team_id, league_code, lk)
     team = rm.get_team_details(team_id)
     
+    # Prezzo di ogni giocatore (Transfermarkt), con la data: solo informazione, non entra nei calcoli
+    from logic.market_values import find_price, load_values, month_label
+    price_rows = load_values()
+    for p in players:
+        p["price"] = find_price(p.get("name"), (team.get("name"), team.get("shortName")), price_rows)
+
     # Timing and grouping
     all_impacts = []
     players_by_role = {
@@ -3823,7 +3829,6 @@ def team_detail(team_id):
         for p in selected:
             tm_info = tm.get_player_info(p["name"], team.get("name"))
             if tm_info:
-                p["market_value"] = tm_info.get("market_value")
                 p["foot"] = tm_info.get("foot")
                 # Se il ruolo su TM è più specifico, lo usiamo per la lateralità
                 tm_role = tm_info.get("detailed_role")
@@ -3852,7 +3857,7 @@ def team_detail(team_id):
     top_scores = rm.frequent_scores(team_id, league_code)
 
     # Squad market value from TM
-    squad_value = None
+    squad_value = squad_value_date = None
     try:
         import sqlite3 as _sql
         _conn = _sql.connect("data/betanalyzer.db", timeout=30)
@@ -3861,7 +3866,7 @@ def team_detail(team_id):
         _sname = team.get("shortName", "")
         # Get all teams for this league and match in Python (more flexible)
         _all_sv = _conn.execute(
-            "SELECT team_name, squad_value_eur FROM team_squad_values WHERE league_key = ?", (lk,)
+            "SELECT team_name, squad_value_eur, updated_at FROM team_squad_values WHERE league_key = ?", (lk,)
         ).fetchall()
         _conn.close()
 
@@ -3871,12 +3876,12 @@ def team_detail(team_id):
             _tm_low = _sv["team_name"].lower()
             # Exact match
             if _tm_low == _tname_low or _tm_low == _sname_low:
-                squad_value = _sv["squad_value_eur"]; break
+                squad_value, squad_value_date = _sv["squad_value_eur"], month_label(_sv["updated_at"]); break
             # One contains the other (either direction)
             if _tname_low in _tm_low or _tm_low in _tname_low:
-                squad_value = _sv["squad_value_eur"]; break
+                squad_value, squad_value_date = _sv["squad_value_eur"], month_label(_sv["updated_at"]); break
             if _sname_low and (_sname_low in _tm_low or _tm_low in _sname_low):
-                squad_value = _sv["squad_value_eur"]; break
+                squad_value, squad_value_date = _sv["squad_value_eur"], month_label(_sv["updated_at"]); break
         # Fallback: match significant words from TM name in our name or vice versa
         if not squad_value:
             _skip = {"fc", "sc", "ac", "ss", "us", "cf", "cd", "rc", "club", "calcio", "football", "de", "1907", "1908", "1909", "1913", "1899"}
@@ -3884,7 +3889,7 @@ def team_detail(team_id):
                 _tm_words = [w for w in _sv["team_name"].lower().split() if len(w) > 2 and w not in _skip]
                 for _w in _tm_words:
                     if _w in _tname_low:
-                        squad_value = _sv["squad_value_eur"]; break
+                        squad_value, squad_value_date = _sv["squad_value_eur"], month_label(_sv["updated_at"]); break
                 if squad_value: break
     except Exception:
         pass
@@ -3903,6 +3908,7 @@ def team_detail(team_id):
                          top_scores=top_scores,
                          dream_team=dream_team,
                          squad_value=squad_value,
+                         squad_value_date=squad_value_date,
                          state=_state)
 
 @app.route("/player/<int:player_id>")
