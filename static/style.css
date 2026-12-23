@@ -2682,6 +2682,8 @@ input:checked + .slider:before {
     .cards-pick-player {
         font-size: 0.78rem;
         line-height: 1.5;
+        white-space: normal;
+        overflow: visible;
     }
     .cards-pick-player .lineup-badge,
     .cards-pick-player .cards-absent-badge,
