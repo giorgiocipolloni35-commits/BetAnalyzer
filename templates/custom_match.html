@@ -12,10 +12,10 @@
     <div class="card" style="margin-bottom: 1.5rem; padding: 1.5rem;">
         <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
             <input type="text" id="ss-url" placeholder="Link Sofascore o Event ID (es. https://www.sofascore.com/...#id:12345678)"
-                   style="flex: 1; min-width: 300px; padding: 0.75rem 1rem; border-radius: 8px; border: 1px solid #374151;
+                   style="flex: 1; min-width: min(300px, 100%); padding: 0.75rem 1rem; border-radius: 8px; border: 1px solid #374151;
                           background: #1e1e2e; color: #e2e8f0; font-size: 1rem;">
             <button id="btn-load" onclick="loadMatch()" class="btn-analyze"
-                    style="padding: 0.75rem 1.5rem; white-space: nowrap;">
+                    style="padding: 0.75rem 1.5rem; white-space: nowrap; background: linear-gradient(135deg, #4f6ef7, #6366f1); color: #fff; border: none; border-radius: 8px; font-weight: 700; cursor: pointer;">
                 <i class="fas fa-search" id="load-icon"></i> Cerca Partita
             </button>
         </div>
@@ -33,14 +33,14 @@
                     <div id="match-meta" style="color: #94a3b8; margin-top: 0.3rem; font-size: 0.9rem;"></div>
                 </div>
                 <button id="btn-ai" onclick="runAIAnalysis()" class="btn-analyze"
-                        style="padding: 0.75rem 1.5rem; background: linear-gradient(135deg, #8b5cf6, #6366f1);">
+                        style="padding: 0.75rem 1.5rem; background: linear-gradient(135deg, #8b5cf6, #6366f1); color: #fff; border: none; border-radius: 8px; font-weight: 700; cursor: pointer;">
                     <i class="fas fa-robot" id="ai-icon"></i> Analisi AI Completa
                 </button>
             </div>
         </div>
 
         <!-- Grid: 2 columns on desktop -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
 
             <!-- Odds -->
             <div class="card" style="padding: 1.2rem;">
