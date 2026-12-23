@@ -55,6 +55,22 @@ def run_nightly():
     except Exception as e:
         logger.error(f"Precache error: {e}")
 
+    # 1b. Modulo ufficiale di ogni partita (Sofascore), per la Formazione tipo delle squadre
+    logger.info("[STEP 1b] Moduli delle partite giocate (Sofascore)...")
+    try:
+        from scraper.formations import update_formations
+        from scraper.penalties import PenaltyAnalyzer, LEAGUE_CODES
+        pa = PenaltyAnalyzer(os.getenv("FOOTBALL_DATA_API_KEY"))
+        for code in LEAGUE_CODES.values():
+            try:
+                data = pa._get(f"/competitions/{code}/matches", params={"status": "FINISHED"}) or {}
+                added = update_formations(code, data.get("matches", []))
+                logger.info(f"  {code}: {added} moduli aggiunti")
+            except Exception as e:
+                logger.error(f"  {code} moduli: {e}")
+    except Exception as e:
+        logger.error(f"Moduli error: {e}")
+
     # 2. Invalida cache statistiche Teams
     cache_file = Path("data/competitions_stats_cache.json")
     if cache_file.exists():

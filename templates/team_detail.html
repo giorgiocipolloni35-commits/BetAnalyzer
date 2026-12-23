@@ -820,19 +820,21 @@
         <div style="color: #94a3b8; font-size: 0.8rem; margin-bottom: 0.8rem;">
             Chi parte più spesso titolare in questa stagione. Modulo usato in {{ usual_xi.used }} partite su {{ usual_xi.matches }}.
             Non è la probabile formazione della prossima partita: 🚑 infortunato, 🟥 squalificato, ⏸️ non gioca da più di 5 giornate.
+            {% if not usual_xi.official %}Modulo approssimato: quello ufficiale arriva con il prossimo aggiornamento notturno.{% endif %}
         </div>
         <div class="pitch">
-            {% for line in ['A', 'M', 'D', 'G'] %}
+            {% for row in usual_xi.rows|reverse %}
+            {% set keeper = loop.last %}
             <div class="pitch-row"{% if loop.first %} style="margin-top: 20px;"{% elif loop.last %} style="margin-bottom: 20px;"{% endif %}>
-                {% for p in usual_xi.lines[line] %}
+                {% for p in row %}
                 {% set mark = {'Injured': '🚑', 'Suspended': '🟥', 'Gone': '⏸️'}.get(p.status, '') %}
                 <a href="{{ url_for('player_detail', player_id=p.id, team_id=team.id, league=team.league_key) }}" class="pitch-player" title="{{ p.name }}: titolare {{ p.starts }} volte{% if mark %} · {{ p.status_detail }}{% endif %}">
-                    <div class="pitch-shirt"{% if line == 'G' %} style="background: rgba(245, 158, 11, 0.2); border-color: #f59e0b;"{% endif %}>{{ '🧤' if line == 'G' else '👕' }}</div>
+                    <div class="pitch-shirt"{% if keeper %} style="background: rgba(245, 158, 11, 0.2); border-color: #f59e0b;"{% endif %}>{{ '🧤' if keeper else '👕' }}</div>
                     <div class="pitch-player-name"{% if mark %} style="color: #f87171;"{% endif %}>{{ mark }} {{ p.name.split()[-1] }}</div>
                     {% if p.price %}
                     <div style="font-size: 0.6rem; color: #f59e0b; margin-bottom: 2px; font-weight: 600;">{{ p.price.text }}</div>
                     {% endif %}
-                    <div class="pitch-player-stat">{{ p.starts }} da tit.</div>
+                    <div class="pitch-player-stat" style="white-space: nowrap;">{{ p.starts }} tit.</div>
                 </a>
                 {% endfor %}
             </div>
