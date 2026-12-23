@@ -792,7 +792,7 @@ class PenaltyAnalyzer:
         # Max weights for factor visualization
         max_weights = {
             "astinenza": 15, "attacco": 12, "difesa_avv": 15, "arbitro": 12,
-            "casa": 3, "storico": 8, "area_press": 10, "var": 5,
+            "casa": 3, "storico": 8, "area_press": 10,
             "importanza": 5, "h2h": 5, "trend": 5,
         }
 
@@ -812,9 +812,6 @@ class PenaltyAnalyzer:
 
         # ── Pre-compute team recent penalty trend (M7) ──
         team_recent_trend = self._build_recent_penalty_trend(season_cache, window=5)
-
-        # ── Load VAR stats (M5) ──
-        var_stats_data = self._load_var_stats()
 
         latest_md = max((d.get("matchday") or 0 for d in season_cache.values()), default=0)
 
@@ -1002,33 +999,6 @@ class PenaltyAnalyzer:
                     f_dr = 1
                 f_area = min(10, f_fd + f_dr)
 
-            # ── F8. VAR tendency arbitro (max 5) — M5 ──
-            f_var = 0
-            var_ref_data = None
-            if has_referee and ref_name and var_stats_data:
-                var_refs_all = var_stats_data.get("referees", {})
-                avg_vpm = var_stats_data.get("avg_var_per_match", 0.5)
-                # Exact match first, then surname fuzzy
-                var_ref_data = var_refs_all.get(ref_name)
-                if not var_ref_data and ref_name:
-                    ref_surname = ref_name.split()[-1].lower()
-                    for vn, vd in var_refs_all.items():
-                        if vn.split()[-1].lower() == ref_surname:
-                            var_ref_data = vd
-                            break
-                if var_ref_data and var_ref_data.get("matches", 0) >= 3:
-                    vpm = var_ref_data["var_per_match"]
-                    var_pen = var_ref_data.get("var_penalty", 0)
-                    # Referees who go to VAR often AND have penalty-related reviews
-                    if vpm >= avg_vpm * 1.3 and var_pen >= 2:
-                        f_var = 5
-                    elif vpm >= avg_vpm * 1.0 and var_pen >= 1:
-                        f_var = 3
-                    elif vpm >= avg_vpm * 0.6:
-                        f_var = 2
-                    else:
-                        f_var = 0
-
             # ── F9. Importanza partita (max 5) — M4 ──
             f_imp = 0
             if standings and nm:
@@ -1150,7 +1120,6 @@ class PenaltyAnalyzer:
                     "casa": f_casa,
                     "storico": f_sto,
                     "area_press": f_area,
-                    "var": f_var,
                     "importanza": f_imp,
                     "h2h": f_h2h,
                     "trend": f_trend,
@@ -1165,11 +1134,6 @@ class PenaltyAnalyzer:
                 "advanced_stats": team_adv,
                 "h2h_penalties": h2h_pens_total,
                 "h2h_matches": h2h_matches_total,
-                "var_ref": {
-                    "var_per_match": var_ref_data["var_per_match"],
-                    "var_penalty": var_ref_data.get("var_penalty", 0),
-                    "var_overturn_pct": var_ref_data.get("var_overturn_pct", 0),
-                } if var_ref_data else None,
                 "trend_recent": {
                     "penalties": trend_data["penalties"],
                     "matches": trend_data["matches"],
@@ -1339,18 +1303,6 @@ class PenaltyAnalyzer:
                     if gtid and gtid in team_trend:
                         team_trend[gtid]["penalties"] += 1
         return team_trend
-
-    @staticmethod
-    def _load_var_stats() -> dict | None:
-        """Load VAR stats from var_stats.json. M5: VAR tendency per referee."""
-        try:
-            var_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "var_stats.json")
-            if os.path.exists(var_path):
-                with open(var_path) as f:
-                    return json.load(f)
-        except Exception as e:
-            logger.warning("VAR stats load error: %s", e)
-        return None
 
     @staticmethod
     def _load_tm_referee_stats() -> dict:

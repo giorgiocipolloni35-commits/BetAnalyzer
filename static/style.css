@@ -1800,7 +1800,6 @@ footer {
 .fp-home     { background: rgba(34,197,94,0.15); color: #22c55e; }
 .fp-history  { background: rgba(148,163,184,0.15); color: #94a3b8; }
 .fp-area     { background: rgba(251,146,60,0.15); color: #fb923c; }
-.fp-var      { background: rgba(6,182,212,0.15); color: #06b6d4; }
 .fp-importance { background: rgba(234,179,8,0.15); color: #eab308; }
 .fp-h2h      { background: rgba(139,92,246,0.15); color: #8b5cf6; }
 .fp-trend-hot  { background: rgba(34,197,94,0.15); color: #22c55e; }
@@ -1899,7 +1898,6 @@ footer {
 .dot-home     { background: rgba(34,197,94,0.5); }
 .dot-history  { background: rgba(148,163,184,0.5); }
 .dot-area     { background: rgba(251,146,60,0.5); }
-.dot-var      { background: rgba(6,182,212,0.5); }
 .dot-importance { background: rgba(234,179,8,0.5); }
 .dot-h2h      { background: rgba(139,92,246,0.5); }
 .dot-trend    { background: rgba(34,197,94,0.5); }
