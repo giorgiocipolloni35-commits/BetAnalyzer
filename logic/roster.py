@@ -603,12 +603,15 @@ class RosterManager:
         most_used_formation = "4-4-2" # Fallback
         if team_formations:
             most_used_formation = max(team_formations, key=team_formations.get)
-        from logic.usual_xi import usual_xi
+        from logic.usual_xi import shirt_names, usual_xi
         from scraper.formations import load_formations
         xi = usual_xi([(mid, m) for mid, m in cache.items() if team_id in (m.get("home_id"), m.get("away_id"))],
                       team_id, pid_to_key, load_formations(league_code))
         if xi:
             xi["rows"] = [[roster_map[key] for key in row if key in roster_map] for row in xi["rows"]]
+            on_pitch = [p for row in xi["rows"] for p in row]
+            for p, label in zip(on_pitch, shirt_names([p["name"] for p in on_pitch])):
+                p["shirt_name"] = label
             if xi["official"]:
                 most_used_formation = xi["formation"]
         team_stats["usual_xi"] = xi

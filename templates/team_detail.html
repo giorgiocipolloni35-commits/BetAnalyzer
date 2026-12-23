@@ -285,13 +285,14 @@
         font-size: 0.75rem;
         font-weight: 700;
         text-align: center;
-        white-space: nowrap;
+        line-height: 1.15;
         text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
         background: rgba(0,0,0,0.4);
         padding: 2px 6px;
         border-radius: 4px;
         margin-bottom: 4px;
-        max-width: 100%;
+        width: max-content;
+        max-width: 142%;   /* più larga della maglia: i cognomi lunghi si leggono interi */
         overflow: hidden;
         text-overflow: ellipsis;
     }
@@ -782,7 +783,7 @@
                 {% set mark = {'Injured': '🚑', 'Suspended': '🟥', 'Gone': '⏸️'}.get(p.status, '') %}
                 <a href="{{ url_for('player_detail', player_id=p.id, team_id=team.id, league=team.league_key) }}" class="pitch-player" title="{{ p.name }}: titolare {{ p.starts }} volte{% if mark %} · {{ p.status_detail }}{% endif %}">
                     <div class="pitch-shirt"{% if keeper %} style="background: rgba(245, 158, 11, 0.2); border-color: #f59e0b;"{% endif %}>{{ '🧤' if keeper else '👕' }}</div>
-                    <div class="pitch-player-name"{% if mark %} style="color: #f87171;"{% endif %}>{{ mark }} {{ p.name.split()[-1] }}</div>
+                    <div class="pitch-player-name" title="{{ p.name }}"{% if mark %} style="color: #f87171;"{% endif %}>{{ mark }} {{ p.shirt_name }}</div>
                     {% if p.price %}
                     <div style="font-size: 0.6rem; color: #f59e0b; margin-bottom: 2px; font-weight: 600;">{{ p.price.text }}</div>
                     {% endif %}

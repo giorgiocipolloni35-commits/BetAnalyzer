@@ -104,3 +104,32 @@ def usual_xi(matches, team_id, key_of, formations=None):
     return {"formation": "-".join(map(str, main)), "used": used, "matches": len(used_list),
             "official": used_list is official,
             "rows": [[chosen[i] for i in reversed(range(b, b + n)) if i in chosen] for b, n in spans]}
+
+
+# Pezzi di cognome che non si leggono da soli: "van Dijk", "Di Lorenzo", "De Winter"
+_PARTICLES = {"van", "von", "vom", "zu", "der", "den", "de", "del", "della", "dello", "dell", "di", "da", "do", "dos",
+              "das", "du", "des", "el", "al", "la", "le", "lo", "ten", "ter", "te", "st", "st.", "mac", "ben", "bin", "e", "kolo"}
+# Finali che non bastano: "Vinícius Júnior", "Vitor Neto"
+_SUFFIXES = {"junior", "júnior", "jr", "jr.", "neto", "filho", "ii", "iii"}
+
+
+def _surname(words) -> int:
+    """Da quale parola comincia il cognome."""
+    i = len(words) - 1
+    if i > 0 and words[i].lower() in _SUFFIXES:
+        i -= 1
+    while i > 1 and words[i - 1].lower() in _PARTICLES:
+        i -= 1
+    # Anche come prima parola: "Di Lorenzo" senza nome di battesimo. Ma Ben (White) è un nome
+    return 0 if i == 1 and words[0].lower() in _PARTICLES - {"ben"} else i
+
+
+def shirt_names(names) -> list:
+    """Il nome da scrivere sotto la maglia, per ogni giocatore in campo. Con due cognomi uguali
+    si aggiunge l'iniziale, e se non basta il nome intero."""
+    split = [n.split() for n in names]
+    short = [" ".join(w[_surname(w):]) for w in split]
+    short = [s[:1].upper() + s[1:] for s in short]   # "Van Dijk"
+    initial = [f"{w[0][0]}. {s}" if _surname(w) else s for w, s in zip(split, short)]
+    return [s if short.count(s) == 1 else i if initial.count(i) == 1 else n
+            for n, s, i in zip(names, short, initial)]
