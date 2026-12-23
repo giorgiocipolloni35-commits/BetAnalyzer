@@ -23,17 +23,21 @@ DB_LEAGUES = {
 }
 
 
-def pick(name, dob, rows):
-    """La riga {"name", "stats"} del giocatore tra quelle della sua squadra, o None se non è sicuro."""
-    squad = [dict(r, dateOfBirth=r["stats"].get("date_of_birth")) for r in rows]
-    exact = [r for r in squad if norm_name(r["name"]) == norm_name(name)]
+def pick(name, dob, rows, squad_names=()):
+    """La riga {"name", "dateOfBirth", ...} del giocatore tra quelle della sua squadra, o None
+    se non è sicuro. squad_names: i nomi di tutta la rosa; chi ha già il nome di un compagno è
+    quel compagno (i gemelli Jack e Tyler Fletcher sono nati lo stesso giorno)."""
+    mates = {norm_name(n) for n in squad_names} - {norm_name(name)}
+    rows = [r for r in rows if norm_name(r["name"]) not in mates]
+    exact = [r for r in rows if norm_name(r["name"]) == norm_name(name)]
     if len(exact) == 1:
         return exact[0]
-    found = match_in_squad(name, squad, dob)
-    if found:
+    found = match_in_squad(name, rows, dob)
+    # Il cognome uguale non basta se la data di nascita non lo conferma
+    if found and ((dob and found.get("dateOfBirth") == dob) or same_person(name, found["name"])):
         return found
-    alike = [r for r in squad if same_person(name, r["name"])
-             and not (dob and r["dateOfBirth"] and r["dateOfBirth"] != dob)]
+    alike = [r for r in rows if same_person(name, r["name"])
+             and not (dob and r.get("dateOfBirth") and r["dateOfBirth"] != dob)]
     return alike[0] if len(alike) == 1 else None
 
 
@@ -48,7 +52,7 @@ def _team_rows(team_name, league_key, rows):
     return [r for r in rows if clubs.get(r["team"]) == team_name]
 
 
-def season_stats(name, dob, team_name, league_key, team_matches, db_path=None):
+def season_stats(name, dob, team_name, league_key, team_matches, squad_names=(), db_path=None):
     """stats_json della stagione in corso, o None. team_matches: partite giocate dalla squadra;
     chi ne risulta con molte di più ha i numeri di un'altra stagione."""
     try:
@@ -66,7 +70,7 @@ def season_stats(name, dob, team_name, league_key, team_matches, db_path=None):
         finally:
             conn.close()
         rows = _team_rows(team_name, league_key, [{"name": n, "team": t, "stats": json.loads(j)} for n, t, j in found])
-        row = pick(name, dob, rows)
+        row = pick(name, dob, [dict(r, dateOfBirth=r["stats"].get("date_of_birth")) for r in rows], squad_names)
     except (sqlite3.Error, ValueError, KeyError) as e:
         logger.warning("Statistiche di %s non lette: %s", name, e)
         return None

@@ -486,7 +486,7 @@
                         <span style="font-size: 0.85rem; display: flex; align-items: center; gap: 6px; background: rgba(245, 158, 11, 0.1); padding: 4px 12px; border-radius: 8px; border: 1px solid rgba(245, 158, 11, 0.25); white-space: nowrap;">
                             <i class="fas fa-coins" style="color: #f59e0b;"></i>
                             <span style="color: #f59e0b; font-weight: 700;">{% if squad_value >= 1000000000 %}€{{ "%.2f"|format(squad_value / 1000000000) }}Mrd{% elif squad_value >= 1000000 %}€{{ "%.1f"|format(squad_value / 1000000) }}M{% else %}€{{ "%.0f"|format(squad_value / 1000) }}K{% endif %}</span>
-                            <span style="color: #94a3b8; font-size: 0.7rem;">Rosa{% if squad_value_date %} · TM {{ squad_value_date }}{% endif %}</span>
+                            <span style="color: #94a3b8; font-size: 0.7rem;">Rosa{% if squad_value_date %} · {{ squad_value_source }}, {{ squad_value_date }}{% endif %}</span>
                         </span>
                         {% endif %}
                     </div>
@@ -818,8 +818,8 @@
                     <a href="{{ url_for('player_detail', player_id=p.id, team_id=team.id, league=team.league_key) }}" style="text-decoration: none; display: block;">
                         <span class="player-name" title="{{ p.name }}">{{ p.name }}</span>
                     </a>
-                    <div style="font-size: 0.85rem; margin-bottom: 0.5rem; color: #94a3b8;" title="Valore di mercato Transfermarkt">
-                        {% if p.price %}💰 <strong style="color: #f59e0b;">{{ p.price.text }}</strong> · TM {{ p.price.date }}{% else %}💰 Valore non disponibile{% endif %}
+                    <div style="font-size: 0.85rem; margin-bottom: 0.5rem; color: #94a3b8;" title="Valore di mercato stimato. Fonte e data accanto al prezzo">
+                        {% if p.price %}💰 <strong style="color: #f59e0b;">{{ p.price.text }}</strong> · {{ p.price.source }}, {{ p.price.date }}{% else %}💰 Valore non disponibile{% endif %}
                     </div>
                     <div class="player-stats">
                         <div class="stat-item" title="Partite Giocate">🏟️ <strong>{{ p.appearances }}</strong> pres. <span style="font-size: 0.75rem; opacity: 0.8;">({{ p.starts|default(0) }}T / {{ p.subs|default(0) }}S)</span></div>

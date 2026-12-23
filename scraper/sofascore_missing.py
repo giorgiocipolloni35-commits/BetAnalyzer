@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import time
+from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
@@ -169,19 +170,27 @@ def refresh_squads(codes=None) -> dict:
                 for e in (_ss_get(f"/unique-tournament/{tournament}/season/{season}/events/{page}") or {}).get("events", []):
                     for side in ("homeTeam", "awayTeam"):
                         ids[e[side]["name"]] = e[side]["id"]
-            teams = {}
+            teams, values = {}, {}
             for name, tid in ids.items():
                 players = (_ss_get(f"/team/{tid}/players") or {}).get("players", [])
                 names = set()
+                rows = []
                 for p in players:
                     pl = p.get("player") or {}
+                    born = pl.get("dateOfBirthTimestamp")
+                    raw = pl.get("proposedMarketValueRaw") or {}
+                    if pl.get("name") and raw.get("value") and raw.get("currency") == "EUR":
+                        rows.append({"name": pl["name"], "value": int(raw["value"]), "dateOfBirth":
+                                     str((datetime(1970, 1, 1) + timedelta(seconds=born)).date())
+                                     if born is not None else None})
                     for k in ("name", "shortName"):
                         if pl.get(k):
                             names.add(norm_name(pl[k]))
                 if names:
                     teams[name] = sorted(names)
+                    values[name] = rows
             if teams:
-                leagues[code] = {"updated": time.time(), "teams": teams}
+                leagues[code] = {"updated": time.time(), "teams": teams, "values": values}
                 logger.info("Rose Sofascore %s: %d squadre", code, len(teams))
         except Exception as e:
             logger.warning("Rose Sofascore %s non aggiornate: %s", code, e)
@@ -191,6 +200,28 @@ def refresh_squads(codes=None) -> dict:
         json.dump(out, f, ensure_ascii=False)
     os.replace(tmp, SQUADS_PATH)
     return out
+
+
+def squad_values(league_key: str, team_id) -> tuple[list, float]:
+    """(valori Sofascore dei giocatori della squadra football-data, quando sono stati letti).
+    Restano validi anche se vecchi: la pagina scrive la data."""
+    from scraper.penalties import LEAGUE_CODES
+    from scraper.standings import load_standings
+    code = LEAGUE_CODES.get(league_key)
+    try:
+        from scraper.injuries import map_tm_teams
+        with open(SQUADS_PATH) as f:
+            entry = (json.load(f).get("leagues") or {}).get(code or "") or {}
+        values = entry.get("values") or {}
+        if not values:
+            return [], 0
+        by_name = {t["name"]: int(tid) for tid, t in load_standings(code).items() if t.get("name")}
+        for ss, fd in map_tm_teams(values.keys(), by_name.keys()).items():
+            if by_name[fd] == int(team_id):
+                return values[ss], entry.get("updated", 0)
+    except Exception as e:
+        logger.debug("Valori Sofascore non letti per %s: %s", league_key, e)
+    return [], 0
 
 
 def current_squads(league_key: str) -> dict:

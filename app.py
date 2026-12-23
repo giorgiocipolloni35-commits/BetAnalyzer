@@ -3679,11 +3679,13 @@ def team_detail(team_id):
     players, team_stats, leaders = rm.get_roster_with_stats(team_id, league_code, lk)
     team = rm.get_team_details(team_id)
     
-    # Prezzo di ogni giocatore (Transfermarkt), con la data: solo informazione, non entra nei calcoli
-    from logic.market_values import find_price, load_values, month_label
-    price_rows = load_values()
+    # Prezzo di ogni giocatore, con fonte e data: solo informazione, non entra nei calcoli
+    from logic.market_values import date_label, load_values, month_label, player_price
+    from scraper.sofascore_missing import squad_values
+    price_rows, squad_prices = load_values(), squad_values(lk, team_id)
     for p in players:
-        p["price"] = find_price(p.get("name"), (team.get("name"), team.get("shortName")), price_rows)
+        p["price"] = player_price(p.get("name"), p.get("dob"), (team.get("name"), team.get("shortName")),
+                                  squad_prices, price_rows, [x.get("name") or "" for x in players])
 
     # Giocatori per reparto
     players_by_role = {
@@ -3787,8 +3789,15 @@ def team_detail(team_id):
     except Exception:
         pass
 
+    # Stessa fonte dei prezzi dei giocatori: la somma della rosa di oggi secondo Sofascore
+    squad_value_source = "TM"
+    if squad_prices[0]:
+        squad_value, squad_value_source = sum(r["value"] for r in squad_prices[0]), "Sofascore"
+        squad_value_date = date_label(squad_prices[1])
+
     return render_template("team_detail.html",
                          team=team,
+                         squad_value_source=squad_value_source,
                          players=players,
                          players_by_role=players_by_role,
                          team_stats=team_stats,

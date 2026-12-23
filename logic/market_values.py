@@ -1,10 +1,15 @@
-"""Prezzo dei giocatori (Transfermarkt) dalla tabella player_market_values, con la data.
+"""Prezzo dei giocatori, con fonte e data: solo informazione, non entra nei calcoli.
+
+Prima il valore stimato da Sofascore, riletto ogni giorno con le rose. Dove manca, quello di
+Transfermarkt nella tabella player_market_values: è fermo a maggio 2026, perché il sito non
+risponde più alle letture automatiche.
 
 Gli id della tabella non sono quelli delle rose football-data: si abbina per nome, e solo
 quando non ci sono dubbi. Meglio nessun prezzo che quello di un altro giocatore.
 """
 import logging
 import sqlite3
+from datetime import datetime
 from functools import lru_cache
 
 from scraper.sofascore_details import _team_similarity, same_person
@@ -29,6 +34,12 @@ def month_label(updated_at) -> str:
         return f"{MONTHS[int(updated_at[5:7]) - 1]} {int(updated_at[:4])}"
     except (TypeError, ValueError, IndexError):
         return "data ignota"
+
+
+def date_label(timestamp) -> str:
+    """1798040271 -> "23 dic 2026"."""
+    day = datetime.fromtimestamp(timestamp)
+    return f"{day.day} {MONTHS[day.month - 1]} {day.year}"
 
 
 def _drop_wrong(rows):
@@ -67,6 +78,18 @@ def _same_team(a, b) -> bool:
     return _team_similarity(a, b) >= 0.8
 
 
+def player_price(name, dob, teams, squad, tm_rows, squad_names=()):
+    """Prezzo Sofascore se il giocatore è nella rosa di oggi (squad: vedi squad_values), se no
+    quello di Transfermarkt."""
+    from logic.season_stats import pick
+    rows, updated = squad
+    row = pick(name, dob, rows, squad_names) if name else None
+    if row:
+        return {"text": format_eur(round(row["value"], -5) if row["value"] >= 1_000_000 else row["value"]),
+                "date": date_label(updated), "value": row["value"], "source": "Sofascore"}
+    return find_price(name, teams, tm_rows)
+
+
 def find_price(name, teams, rows):
     """{"text", "date", "value"} oppure None. teams: i nomi della squadra di oggi."""
     norm = norm_name(name)
@@ -84,4 +107,4 @@ def find_price(name, teams, rows):
         return None
     best = max(hits, key=lambda r: r["updated_at"] or "")
     return {"text": format_eur(best["value"]), "date": month_label(best["updated_at"]),
-            "value": best["value"]}
+            "value": best["value"], "source": "TM"}

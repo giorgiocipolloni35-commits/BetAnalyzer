@@ -403,7 +403,7 @@ class RosterManager:
                 # Mappatura ruolo
                 role = p.get("position", "Unknown")
                 roster_map[p_name] = {
-                    "id": p["id"], "name": p_name, "position": role, 
+                    "id": p["id"], "name": p_name, "position": role, "dob": p.get("dateOfBirth"),
                     "played": 0, "goals": 0, "assists": 0, "yellow": 0, "red": 0,
                     "goals_1h": 0, "goals_2h": 0, "yellow_cards": 0, "red_cards": 0, "appearances": 0, "starts": 0, "subs": 0, "last_matchday": 0, "last_matchday_label": 0, 
                     "status": None, "status_detail": None,
@@ -903,13 +903,16 @@ class RosterManager:
         # dalle partite, uguali alla pagina della squadra.
         from logic.season_stats import season_stats
         stats = season_stats(player_data["name"], (bio or {}).get("dateOfBirth"), (team_info or {}).get("name"),
-                             league_key, team_stats.get("matches_played", 0))
+                             league_key, team_stats.get("matches_played", 0), [p["name"] for p in players])
         player_data["advanced_stats"] = self._map_sm_stats(stats) if stats and stats.get("appearances") else None
 
-        # 4. Prezzo Transfermarkt con la data
-        from logic.market_values import find_price, load_values
-        player_data["price"] = find_price(
-            player_data["name"], ((team_info or {}).get("name"),), load_values())
+        # 4. Prezzo con fonte e data
+        from logic.market_values import load_values, player_price
+        from scraper.sofascore_missing import squad_values
+        player_data["price"] = player_price(
+            player_data["name"], player_data.get("dob") or (bio or {}).get("dateOfBirth"),
+            ((team_info or {}).get("name"),), squad_values(league_key, team_id), load_values(),
+            [p["name"] for p in players])
 
         return {"player": player_data, "team": team_info}
 
