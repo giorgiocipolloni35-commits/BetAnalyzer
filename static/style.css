@@ -2327,7 +2327,7 @@ footer {
     opacity: 0.55;
     position: relative;
 }
-.pick-absent::after {
+.pick-absent::before {
     content: "";
     position: absolute;
     left: 0; right: 0; top: 50%;
@@ -2518,9 +2518,21 @@ input:checked + .slider:before {
         padding: 0.3rem 0.6rem;
     }
 
+    .filters-secondary { gap: 0.8rem; }
+    .filters-secondary .filter-group { flex-wrap: wrap; gap: 0.4rem; }
+
+    /* Schedina: su una colonna, nascosta del tutto finché è vuota */
+    .bet-slip { bottom: -400px; padding: 0.7rem 0; }
+    .bet-slip-content { flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 1rem; padding: 0 0.9rem; }
+    .bet-slip-left, .bet-slip-center, .bet-slip-right { gap: 0.7rem; font-size: 0.85rem; }
+    .bet-slip strong, .potential-win strong { font-size: 1.05rem; }
+    #bet-stake { width: 72px; padding: 0.3rem 0.4rem; font-size: 1rem; }
+
     /* Tables */
     table { font-size: 0.75rem; }
     th, td { padding: 0.4rem 0.5rem; }
+    .ev-table th, .ev-table td { padding: 0.45rem 0.3rem; }
+    .ev-table th { font-size: 0.65rem; }
 
     /* Cards grid (match picks) */
     .rec-key-stats { grid-template-columns: repeat(2, 1fr) !important; }
@@ -2584,6 +2596,7 @@ input:checked + .slider:before {
         align-items: stretch;
     }
     .rigori-select { width: 100%; }
+    .btn-rigori-load { max-width: 100%; white-space: normal; }
     .rigori-header h1, .rigori-title {
         font-size: 1.1rem;
     }
@@ -2637,7 +2650,7 @@ input:checked + .slider:before {
     .multipla-grid { grid-template-columns: 1fr !important; }
 
     /* Worker page */
-    .worker-grid { grid-template-columns: 1fr !important; }
+    .worker-grid { grid-template-columns: minmax(0, 1fr) !important; }
 
     /* Rigori: hide table, show cards */
     .rigori-desktop { display: none !important; }
@@ -2668,10 +2681,12 @@ input:checked + .slider:before {
     }
     .cards-pick-player {
         font-size: 0.78rem;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        line-height: 1.5;
     }
+    .cards-pick-player .lineup-badge,
+    .cards-pick-player .cards-absent-badge,
+    .cards-pick-player .cards-diffida-badge,
+    .cards-pick-player .scorer-drought { white-space: nowrap; }
     .cards-pick-row .prob-badge {
         min-width: 2.8rem;
         font-size: 0.78rem;
