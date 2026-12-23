@@ -35,6 +35,9 @@
     <!-- League averages bar -->
     <div id="ref-league-avg" class="ref-league-avg" style="display:none"></div>
 
+    <!-- Arbitro al monitor VAR -->
+    <div id="ref-var" class="ref-var-box" style="display:none"></div>
+
     <!-- Filtri -->
     <div id="ref-filters" class="ref-filters" style="display:none">
         <div class="ref-filter-group">
@@ -59,6 +62,7 @@
                 <option value="cards_pg">🟨 Cartellini/g ↓</option>
                 <option value="penalties_pg">⚽ Rigori/g ↓</option>
                 <option value="goals_pg">🥅 Gol/g ↓</option>
+                <option value="var">📺 Al monitor VAR ↓</option>
                 <option value="yellows_pg">🟨 Gialli/g ↓</option>
                 <option value="reds_pg">🟥 Rossi/g ↓</option>
                 <option value="home_win_pct">🏠 % Casa ↓</option>
@@ -83,6 +87,7 @@
                             <th title="Cartellini totali per partita">Cart/g</th>
                             <th title="Rigori assegnati per partita">Rig/g</th>
                             <th title="Gol totali per partita">Gol/g</th>
+                            <th title="Partite di quest'anno con l'arbitro al monitor del VAR (stima) su partite dirette">Monitor</th>
                             <th title="Vittorie casa / Pareggi / Vittorie trasferta %">Casa/Par/Tr</th>
                             <th title="Tendenza rispetto alla media">Tendenza</th>
                             <th></th>
@@ -175,12 +180,16 @@
     background: rgba(251,191,36,0.15); color: #fbbf24;
 }
 
-/* VAR list */
-.var-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.var-pill {
-    padding: 2px 8px; border-radius: 4px; font-size: 0.68rem;
-    background: rgba(99,102,241,0.12); color: #818cf8;
-}
+/* Arbitro al monitor VAR */
+.ref-var-box { background: var(--card-bg, #1e293b); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; color: #cbd5e1; font-size: 0.85rem; }
+.ref-var-box h3 { margin: 0 0 6px; font-size: 0.95rem; color: #e2e8f0; }
+.ref-var-box p { margin: 0 0 6px; }
+.ref-var-box summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.var-note { color: #94a3b8; font-size: 0.75rem; margin-top: 6px; }
+.var-matches { list-style: none; margin: 6px 0 0; padding: 0; }
+.var-match { padding: 6px 0; border-top: 1px solid rgba(255,255,255,0.06); font-size: 0.78rem; line-height: 1.5; }
+.var-when, .var-ref, .var-what { color: #94a3b8; }
+.var-when { margin-right: 8px; }
 
 /* League pills */
 .league-pills { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
@@ -360,6 +369,7 @@
     const results = document.getElementById('ref-results');
     const tbody = document.getElementById('ref-tbody');
     const avgBar = document.getElementById('ref-league-avg');
+    const varBox = document.getElementById('ref-var');
     const mobileList = document.getElementById('ref-mobile-list');
     const filtersBar = document.getElementById('ref-filters');
     const filterName = document.getElementById('ref-filter-name');
@@ -370,6 +380,7 @@
 
     var allRefs = [];   // stored after load
     var leagueAvg = {}; // stored after load
+    var leagueVar = null;
 
     select.addEventListener('change', function() { btn.disabled = !this.value; });
 
@@ -405,6 +416,8 @@
                 case 'cards_pg': return b.cards_pg - a.cards_pg;
                 case 'penalties_pg': return b.penalties_pg - a.penalties_pg;
                 case 'goals_pg': return b.goals_pg - a.goals_pg;
+                case 'var': return (b.var ? b.var.monitor : -1) - (a.var ? a.var.monitor : -1) ||
+                    (a.var ? a.var.matches : 0) - (b.var ? b.var.matches : 0);
                 case 'yellows_pg': return b.yellows_pg - a.yellows_pg;
                 case 'reds_pg': return b.reds_pg - a.reds_pg;
                 case 'home_win_pct': return b.home_win_pct - a.home_win_pct;
@@ -439,6 +452,7 @@
         status.style.display = 'none';
         results.style.display = 'none';
         avgBar.style.display = 'none';
+        varBox.style.display = 'none';
 
         fetch('/api/arbitri/' + league)
             .then(r => r.json())
@@ -468,6 +482,8 @@
                 // Store globally for filter/sort
                 allRefs = refs;
                 leagueAvg = avg;
+                leagueVar = data.var || null;
+                renderVarLeague(leagueVar);
 
                 // League averages bar
                 avgBar.innerHTML = '<span style="font-weight:700;color:#e2e8f0;">Media campionato:</span>' +
@@ -540,6 +556,7 @@
                 '<td><b>' + r.cards_pg + '</b>' + cardsDevBadge + '</td>' +
                 '<td><b>' + r.penalties_pg + '</b>' + pensDevBadge + '</td>' +
                 '<td>' + (r.goals_pg == null ? '–' : r.goals_pg) + '</td>' +
+                '<td>' + (r.var ? '<b>' + r.var.monitor + '</b> su ' + r.var.matches : '–') + '</td>' +
                 '<td style="font-size:0.7rem;">' + (r.home_win_pct == null ? '–' :
                     '<span style="color:#3b82f6;">' + r.home_win_pct + '%</span> / ' +
                     '<span style="color:#94a3b8;">' + r.draw_pct + '%</span> / ' +
@@ -556,7 +573,7 @@
             detailRow.id = 'ref-detail-' + i;
             detailRow.style.display = 'none';
             var detailTd = document.createElement('td');
-            detailTd.colSpan = 11;
+            detailTd.colSpan = 12;
             detailTd.innerHTML = buildDetailHTML(r, avg);
             detailRow.appendChild(detailTd);
             tbody.appendChild(detailRow);
@@ -576,6 +593,7 @@
             mobHtml += '<span class="ref-mob-stat"><b>' + r.matches + '</b> gare</span>';
             mobHtml += '<span class="ref-mob-stat">🟨 <b>' + r.cards_pg + '</b>/g' + cardsDevBadge + '</span>';
             mobHtml += '<span class="ref-mob-stat">⚽ <b>' + r.penalties_pg + '</b> rig/g' + pensDevBadge + '</span>';
+            if (r.var) mobHtml += '<span class="ref-mob-stat">📺 <b>' + r.var.monitor + '</b> su ' + r.var.matches + '</span>';
             if (leagueInfo) {
                 mobHtml += '<span style="font-size:0.62rem;color:#64748b;">' + leagueInfo + '</span>';
             }
@@ -801,61 +819,50 @@
         return html;
     }
 
-    function buildVarCard(r) {
-        // New: show VAR review stats if available
-        if (r.var_per_match != null && r.var_matches_total >= 3) {
-            var vpm = r.var_per_match;
-            var avg = r.var_avg_league || 0.5;
-            var tend = vpm >= avg * 1.3 ? 'FREQUENTE' : (vpm <= avg * 0.6 ? 'RARO' : 'NELLA MEDIA');
-            var tendColor = vpm >= avg * 1.3 ? '#f97316' : (vpm <= avg * 0.6 ? '#22c55e' : '#94a3b8');
-            var html = '<div class="ref-detail-card"><h4>📺 Statistiche VAR</h4>';
-            html += '<div style="font-size:0.78rem;">';
-            html += '<b>' + r.var_reviews + '</b> review in <b>' + r.var_matches_total + '</b> partite';
-            html += ' (<b>' + vpm + '</b>/gara)';
-            html += '</div>';
-            // VAR tendency badge
-            html += '<div style="margin-top:6px;">';
-            html += '<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:0.7rem;font-weight:600;background:' + tendColor + '22;color:' + tendColor + ';border:1px solid ' + tendColor + '44;">' + tend + '</span>';
-            html += '<span style="margin-left:8px;font-size:0.7rem;color:#94a3b8;">media lega: ' + avg + '/g</span>';
-            html += '</div>';
-            // Match percentage bar
-            var mpct = r.var_match_pct || 0;
-            html += '<div style="margin-top:8px;">';
-            html += '<div style="font-size:0.7rem;color:#94a3b8;margin-bottom:3px;">Partite con almeno 1 VAR: <b style="color:#e2e8f0;">' + mpct + '%</b></div>';
-            html += '<div style="background:#1e293b;border-radius:4px;height:8px;overflow:hidden;">';
-            html += '<div style="width:' + mpct + '%;height:100%;background:linear-gradient(90deg,#8b5cf6,#a78bfa);border-radius:4px;"></div>';
-            html += '</div></div>';
-            // Overturn rate
-            html += '<div style="margin-top:8px;display:flex;gap:12px;align-items:center;">';
-            html += '<div style="font-size:0.7rem;color:#94a3b8;">Ribaltate: <b style="color:#fbbf24;">' + (r.var_overturn_pct || 0) + '%</b></div>';
-            html += '<div style="font-size:0.7rem;color:#94a3b8;">Confermate: <b style="color:#22c55e;">' + (r.var_confirmed || 0) + '</b></div>';
-            html += '</div>';
-            // Breakdown by type
-            if (r.var_penalty > 0 || r.var_goal > 0 || r.var_red > 0) {
-                html += '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">';
-                if (r.var_penalty > 0) html += '<span class="pen-min-pill" style="background:#3b82f622;color:#60a5fa;border-color:#3b82f644;">⚽ Rigori: ' + r.var_penalty + '</span>';
-                if (r.var_goal > 0) html += '<span class="pen-min-pill" style="background:#22c55e22;color:#4ade80;border-color:#22c55e44;">🥅 Gol: ' + r.var_goal + '</span>';
-                if (r.var_red > 0) html += '<span class="pen-min-pill" style="background:#ef444422;color:#f87171;border-color:#ef444444;">🟥 Rossi: ' + r.var_red + '</span>';
-                html += '</div>';
-            }
-            // Insight
-            if (vpm >= avg * 1.3) {
-                html += '<div style="margin-top:6px;font-size:0.72rem;color:#fbbf24;">💡 Arbitro che va spesso al VAR — giocata "VAR Sì" consigliata</div>';
-            } else if (vpm <= avg * 0.6) {
-                html += '<div style="margin-top:6px;font-size:0.72rem;color:#22c55e;">💡 Raramente consulta il VAR — giocata "VAR No" interessante</div>';
-            }
-            html += '</div>';
-            return html;
-        }
-        // Fallback: old VAR referees list
-        if (!r.var_referees || r.var_referees.length === 0) return '';
-        var html = '<div class="ref-detail-card"><h4>📺 VAR frequenti</h4>';
-        html += '<div class="var-list">';
-        r.var_referees.forEach(function(v) {
-            html += '<span class="var-pill">📺 ' + v + '</span>';
+    function esc(x) {
+        return String(x == null ? '' : x).replace(/[&<>"]/g, function(c) {
+            return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c];
         });
-        html += '</div></div>';
-        return html;
+    }
+
+    function varMatchRow(m, withRef) {
+        var d = (m.date || '').split('-');
+        return '<li class="var-match"><span class="var-when">' + (d.length === 3 ? d[2] + '/' + d[1] : '') + ' · G' + esc(m.matchday) + '</span>' +
+            '<b>' + esc(m.home) + ' - ' + esc(m.away) + '</b> ' + esc(m.score) +
+            (withRef ? ' <span class="var-ref">' + (m.referee ? esc(m.referee) : 'arbitro non disponibile') + '</span>' : '') +
+            '<br><span class="var-what">' + m.events.map(function(e) {
+                return esc(e.minute) + "' " + esc(e.what) + (e.player ? ' (' + esc(e.player) + ')' : '');
+            }).join(' · ') + '</span></li>';
+    }
+
+    // Arbitro al monitor: conteggi di quest'anno, senza consigli di giocata. Le partite per
+    // arbitro sono poche e il dato è una stima (vedi scraper/var_reviews.py).
+    function buildVarCard(r) {
+        if (!r.var) return '';
+        var v = r.var;
+        var html = '<div class="ref-detail-card"><h4>📺 Arbitro al monitor VAR (stima)</h4>';
+        html += '<div style="font-size:0.78rem;"><b>' + v.monitor + '</b> partite su <b>' + v.matches + '</b> quest\'anno';
+        if (leagueVar) html += ' <span style="color:#94a3b8;">· media ' + String(leagueVar.pct).replace('.', ',') + '%</span>';
+        html += '</div>';
+        if (v.list.length) html += '<ul class="var-matches">' + v.list.map(function(m) { return varMatchRow(m, false); }).join('') + '</ul>';
+        if (v.goals_only) html += '<div class="var-note">In altre ' + v.goals_only + ' il VAR ha rivisto solo un gol: di solito senza monitor.</div>';
+        html += '<div class="var-note">Indizio, non prova: con così poche partite pesa molto il caso.</div>';
+        return html + '</div>';
+    }
+
+    function renderVarLeague(v) {
+        if (!v) { varBox.style.display = 'none'; return; }
+        var it = function(x) { return x == null ? '–' : String(x).replace('.', ','); };
+        varBox.innerHTML = '<h3>📺 Arbitro al monitor VAR (stima)</h3>' +
+            '<p><b>' + v.monitor + '</b> partite su <b>' + v.matches + '</b> quest\'anno (' + it(v.pct) + '%). ' +
+            'Quota giusta: Sì <b>' + it(v.fair_yes) + '</b> · No <b>' + it(v.fair_no) + '</b>. ' +
+            'Se il bookmaker paga meno, secondo questi dati non conviene.</p>' +
+            '<p class="var-note">Contiamo le partite con un rigore o un cartellino rivisto dal VAR: di solito l\'arbitro va allo schermo. ' +
+            'I gol rivisti non contano, perché spesso basta l\'auricolare. Può sfuggire una revisione che conferma la decisione. ' +
+            'Controlla sul regolamento del bookmaker cosa vale come "arbitro al VAR".</p>' +
+            (v.list.length ? '<details><summary>Le ' + v.list.length + ' partite, in ordine di data</summary><ul class="var-matches">' +
+                v.list.map(function(m) { return varMatchRow(m, true); }).join('') + '</ul></details>' : '');
+        varBox.style.display = 'block';
     }
 
     function buildLeaguesCard(r) {
