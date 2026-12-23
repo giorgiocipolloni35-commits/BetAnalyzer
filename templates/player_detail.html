@@ -121,39 +121,6 @@
         margin-bottom: 2.5rem;
     }
 
-    .impact-box {
-        background: rgba(79, 110, 247, 0.05);
-        border: 1px solid rgba(79, 110, 247, 0.1);
-        padding: 2rem;
-        border-radius: 24px;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        align-items: center;
-        text-align: center;
-    }
-
-    .impact-score {
-        font-size: 4rem;
-        font-weight: 900;
-        color: #4f6ef7;
-        line-height: 1;
-    }
-
-    .impact-label {
-        font-size: 1.2rem;
-        font-weight: 700;
-        color: #fff;
-        margin-top: 1rem;
-    }
-
-    .impact-desc {
-        color: #94a3b8;
-        font-size: 0.9rem;
-        margin-top: 0.5rem;
-        max-width: 200px;
-    }
-
     /* Info Table */
     .info-grid {
         display: grid;
@@ -426,29 +393,19 @@
     {% endif %}
 
     {% if player.source != 'sofascore' %}
-    <div class="impact-section">
-        <div class="impact-box" style="border-color: {{ 'rgba(16, 185, 129, 0.2)' if player.impact_drop >= 0 else 'rgba(239, 68, 68, 0.2)' }}; background: {{ 'rgba(16, 185, 129, 0.05)' if player.impact_drop >= 0 else 'rgba(239, 68, 68, 0.05)' }};">
-            {% if player.impact_drop >= 0 %}
-                <div class="impact-score" style="color: #10b981;">-{{ player.impact_drop }}%</div>
-                <div class="impact-label" style="color: #10b981;"><i class="fas fa-crown"></i> Pilastro</div>
-                <div class="impact-desc">La squadra vince il <strong style="color: #fff;">{{ player.impact_drop }}% in MENO</strong> senza di lui.</div>
-            {% else %}
-                <div class="impact-score" style="color: #ef4444;">+{{ player.impact_drop|abs }}%</div>
-                <div class="impact-label" style="color: #ef4444;"><i class="fas fa-exclamation-triangle"></i> Anello Debole</div>
-                <div class="impact-desc">La squadra vince il <strong style="color: #fff;">{{ player.impact_drop|abs }}% in PIÙ</strong> senza di lui.</div>
-            {% endif %}
-        </div>
-
+    <div class="impact-section" style="grid-template-columns: 1fr;">
         <div class="info-block">
-            <div class="info-title">📊 Analisi Avanzata Rendimento</div>
+            <div class="info-title">📊 Risultati della squadra e gol</div>
+            {% for side, label in [('starter', 'Con lui titolare'), ('other', 'Nelle altre partite')] %}
+            {% set r = (player.record or {}).get(side) %}
+            {% if r %}
+            {% set n = r.w + r.d + r.l %}
             <div class="info-row">
-                <span class="info-label">Win Rate con Giocatore</span>
-                <span class="info-val">{{ player.win_rate_with }}%</span>
+                <span class="info-label">{{ label }}</span>
+                <span class="info-val">{% if n %}{{ r.w }}V {{ r.d }}N {{ r.l }}P <small style="color: #94a3b8;">su {{ n }}</small>{% else %}nessuna partita{% endif %}</span>
             </div>
-            <div class="info-row">
-                <span class="info-label">Win Rate senza Giocatore</span>
-                <span class="info-val">{{ player.win_rate_without }}%</span>
-            </div>
+            {% endif %}
+            {% endfor %}
             <div class="info-row">
                 <span class="info-label">Distribuzione Gol (1T / 2T)</span>
                 <span class="info-val">{{ player.goals_1h }} / {{ player.goals_2h }}</span>
@@ -457,6 +414,7 @@
                 <span class="info-label">Media Gol per Partita</span>
                 <span class="info-val">{{ (player.goals / player.appearances)|round(2) if player.appearances > 0 else 0 }}</span>
             </div>
+            <div style="color: #94a3b8; font-size: 0.8rem; margin-top: 0.8rem;">V vinte, N pareggiate, P perse in questa stagione. "Altre partite" comprende quelle in cui è entrato dalla panchina o non c'era. Non dice quanto conta lui: dipende anche da avversari e compagni.</div>
         </div>
     </div>
     {% endif %}

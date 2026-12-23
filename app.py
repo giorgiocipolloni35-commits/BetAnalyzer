@@ -3685,8 +3685,7 @@ def team_detail(team_id):
     for p in players:
         p["price"] = find_price(p.get("name"), (team.get("name"), team.get("shortName")), price_rows)
 
-    # Timing and grouping
-    all_impacts = []
+    # Giocatori per reparto
     players_by_role = {
         "Portieri": [],
         "Difensori Centrali": [],
@@ -3730,9 +3729,6 @@ def team_detail(team_id):
             if tm_grp:
                 tm_position_overrides[pname] = tm_grp
 
-    real_matches_played = team.get("played", team_stats.get("matches_played", 0))
-    min_appearances = max(5, int(real_matches_played * 0.40))
-
     for p in players:
         pname = p.get("name", "")
         # Use TM override if available, else Football-Data position
@@ -3741,27 +3737,7 @@ def team_detail(team_id):
         else:
             orig_role = p.get("role") or p.get("position") or "Offence"
             mapped_role = role_map.get(orig_role, "Attaccanti")
-        if p.get("appearances", 0) >= min_appearances:
-            all_impacts.append({
-                "id": p["id"],
-                "name": p["name"],
-                "wr": p.get("win_rate_with", 0),
-                "drop": p.get("impact_drop", 0),
-                "played": p.get("appearances", 0)
-            })
         players_by_role[mapped_role].append(p)
-
-    sorted_by_drop = sorted(all_impacts, key=lambda x: x["drop"], reverse=True)
-    top_impact = sorted_by_drop[:3]
-    potential_bottom = sorted(all_impacts, key=lambda x: x["drop"])
-    bottom_impact = []
-    top_names = [p["name"] for p in top_impact]
-    for p in potential_bottom:
-        if p["name"] not in top_names:
-            bottom_impact.append(p)
-        if len(bottom_impact) >= 3: break
-    if top_impact and bottom_impact and top_impact[0]["wr"] == bottom_impact[0]["wr"]:
-        bottom_impact = []
 
     # Rank history
     rank_history = rm.get_team_rank_history(team_id, league_code)
@@ -3817,8 +3793,6 @@ def team_detail(team_id):
                          players_by_role=players_by_role,
                          team_stats=team_stats,
                          leaders=leaders,
-                         top_impact=top_impact,
-                         bottom_impact=bottom_impact,
                          rank_history=rank_history,
                          league_teams=league_teams,
                          betting_stats=betting_stats,

@@ -317,57 +317,6 @@ class RosterManager:
         scores.sort(key=lambda x: x["prob"], reverse=True)
         return scores[:3]
 
-    def get_player_impact(self, team_id: int, player_id: int, league_code: str):
-        """Calculates the win rate with vs without a specific player."""
-        cache = current_season_only(self.pa._load_cache(league_code), league_code)  # solo stagione in corso
-        if not cache: return None
-        
-        p_matches, p_wins = 0, 0
-        a_matches, a_wins = 0, 0
-        
-        for mid, detail in cache.items():
-            if detail.get("home_id") != team_id and detail.get("away_id") != team_id: continue
-            
-            # Check if player played FOR this specific team in this match
-            players_data = detail.get("players", {})
-            player_match_info = players_data.get(str(player_id))
-            
-            played = False
-            if player_match_info and player_match_info.get("team_id") == team_id:
-                # Count if they were in the STARTING lineup OR entered as a sub
-                in_lineup = any(pid == player_id for pid in detail.get("lineup_ids", []))
-                in_subs = any(s.get("player_in_id") == player_id for s in detail.get("substitutions", []))
-                played = in_lineup or in_subs
-                
-                # Bonus: check if they got a card or scored even if not in lineup/subs (fallback for incomplete API data)
-                if not played:
-                    has_card = any(c.get("player_id") == player_id for c in detail.get("cards", []))
-                    has_goal = any(g.get("player", {}).get("id") == player_id for g in detail.get("goals", []))
-                    played = has_card or has_goal
-            
-            is_home = (detail.get("home_id") == team_id)
-            score = detail.get("score", {}).get("fullTime", {})
-            h_s, a_s = score.get("home", 0) or 0, score.get("away", 0) or 0
-            win = (is_home and h_s > a_s) or (not is_home and a_s > h_s)
-            
-            if played:
-                p_matches += 1
-                if win: p_wins += 1
-            else:
-                a_matches += 1
-                if win: a_wins += 1
-        
-        wr_with = (p_wins / p_matches) * 100 if p_matches > 0 else 0
-        wr_without = (a_wins / a_matches) * 100 if a_matches > 0 else 0
-        
-        return {
-            "with_player": round(wr_with, 1),
-            "without_player": round(wr_without, 1),
-            "drop": round(wr_with - wr_without, 1),
-            "matches_played": p_matches,
-            "matches_absent": a_matches
-        }
-
     def get_upcoming_predictions(self):
         """Over e Gol/Gol delle prossime partite, con le stesse stime di Risultato Esatto (dalle
         quote, se ci sono). Prima era la media delle percentuali delle due squadre: quando
@@ -455,10 +404,9 @@ class RosterManager:
                 role = p.get("position", "Unknown")
                 roster_map[p_name] = {
                     "id": p["id"], "name": p_name, "position": role, 
-                    "played": 0, "goals": 0, "assists": 0, "yellow": 0, "red": 0, "impact": 0, "impact_drop": 0,
+                    "played": 0, "goals": 0, "assists": 0, "yellow": 0, "red": 0,
                     "goals_1h": 0, "goals_2h": 0, "yellow_cards": 0, "red_cards": 0, "appearances": 0, "starts": 0, "subs": 0, "last_matchday": 0, "last_matchday_label": 0, 
                     "status": None, "status_detail": None,
-                    "arrival_team_matches": 0, "arrival_team_wins": 0
                 }
         
         # Le partite hanno i nomi di Sofascore, la rosa quelli di football-data: "Evan Ndicka" ed
@@ -486,9 +434,7 @@ class RosterManager:
         sorted_matches = sorted(cache.items(), key=lambda x: (x[1].get("matchday") or 0), reverse=True)
         latest_matchday = sorted_matches[0][1].get("matchday", 0) if sorted_matches else 0
         
-        team_total_matches = 0
-        team_total_wins = 0
-        player_match_stats = {} # pid -> {played: 0, wins_with: 0}
+        season_results = []  # (esito "w"/"d"/"l", chi è partito titolare)
 
         # Ordinamento cronologico per tracciare i trasferimenti invernali
         team_matches_list = [m for m in cache.values() if m.get("home_id") == team_id or m.get("away_id") == team_id]
@@ -513,15 +459,13 @@ class RosterManager:
             h_s, a_s = score.get("home"), score.get("away")
             is_home = (home_id == team_id)
             
-            # Outcome for impact
-            is_win = False
+            draws_before, wins_before, started = team_stats["draws"], team_stats["wins"], set()
             if h_s is not None and a_s is not None:
                 team_stats["goals_for"] += (h_s if is_home else a_s)
                 team_stats["goals_against"] += (a_s if is_home else h_s)
                 if h_s == a_s: team_stats["draws"] += 1
                 elif (is_home and h_s > a_s) or (not is_home and a_s > h_s): 
                     team_stats["wins"] += 1
-                    is_win = True
                 else: team_stats["losses"] += 1
             else:
                 h_g_list = sum(1 for g in detail.get("goals", []) if g.get("team_id") == home_id)
@@ -531,7 +475,6 @@ class RosterManager:
                 if h_g_list == a_g_list: team_stats["draws"] += 1
                 elif (is_home and h_g_list > a_g_list) or (not is_home and a_g_list > h_g_list): 
                     team_stats["wins"] += 1
-                    is_win = True
                 else: team_stats["losses"] += 1
 
             # Infer Formation
@@ -585,38 +528,29 @@ class RosterManager:
 
                     if target_key not in roster_map:
                         # Tracciamo quante partite/vittorie la squadra aveva già fatto PRIMA che lui arrivasse
-                        roster_map[target_key] = {"id": pid, "name": p_name, "role": p_info.get("position", "Unknown"), "goals": 0, "goals_1h": 0, "goals_2h": 0, "assists": 0, "yellow_cards": 0, "red_cards": 0, "appearances": 0, "starts": 0, "subs": 0, "last_matchday": 0, "last_matchday_label": 0, "status": None, "status_detail": None, "arrival_team_matches": team_total_matches, "arrival_team_wins": team_total_wins}
+                        roster_map[target_key] = {"id": pid, "name": p_name, "role": p_info.get("position", "Unknown"), "goals": 0, "goals_1h": 0, "goals_2h": 0, "assists": 0, "yellow_cards": 0, "red_cards": 0, "appearances": 0, "starts": 0, "subs": 0, "last_matchday": 0, "last_matchday_label": 0, "status": None, "status_detail": None}
                     
                     # Track appearances (Starts vs Subs)
                     lineup_ids = detail.get("lineup_ids", [])
                     subs = detail.get("substitutions", [])
                     
-                    actually_played = False
                     if lineup_ids and pid in lineup_ids:
                         roster_map[target_key]["appearances"] += 1
                         roster_map[target_key]["starts"] += 1
-                        actually_played = True
+                        started.add(target_key)
                     elif subs and any(s.get("player_in_id") == pid for s in subs):
                         roster_map[target_key]["appearances"] += 1
                         roster_map[target_key]["subs"] += 1
-                        actually_played = True
                     elif not lineup_ids:
                         # Fallback for old matches without detailed lineup data
                         roster_map[target_key]["appearances"] += 1
                         roster_map[target_key]["starts"] += 1
-                        actually_played = True
+                        started.add(target_key)
                     
                     if matchday > roster_map[target_key]["last_matchday"]:
                         roster_map[target_key]["last_matchday"] = matchday
                         roster_map[target_key]["last_matchday_label"] = detail.get("matchday_label") or matchday
                     
-                    # Track impact stats (ONLY if they actually played)
-                    if actually_played:
-                        if target_key not in player_match_stats:
-                            player_match_stats[target_key] = {"played_count": 0, "wins_with": 0}
-                        player_match_stats[target_key]["played_count"] += 1
-                        if is_win: player_match_stats[target_key]["wins_with"] += 1
-            
             # For goal timing and other stats
             for goal in detail.get("goals", []):
                 gid, minute = goal.get("team_id"), goal.get("minute")
@@ -654,35 +588,17 @@ class RosterManager:
                         team_stats["red_cards"] += 1
                         if c_key in roster_map: roster_map[c_key]["red_cards"] += 1
             
-            team_total_matches += 1
-            if is_win: team_total_wins += 1
+            season_results.append(("w" if team_stats["wins"] > wins_before else
+                                   "d" if team_stats["draws"] > draws_before else "l", started))
 
-        # Post-process impacts
-        for pid, p in roster_map.items():
-            p_stats = player_match_stats.get(pid, {"played_count": 0, "wins_with": 0})
-            played = p_stats["played_count"]
-            wins_with = p_stats["wins_with"]
-            
-            p["win_rate_with"] = round((wins_with / played * 100), 1) if played > 0 else 0
-            
-            # Quante partite/vittorie ha fatto la squadra DA QUANDO LUI E' ARRIVATO?
-            available_team_matches = team_total_matches - p.get("arrival_team_matches", 0)
-            available_team_wins = team_total_wins - p.get("arrival_team_wins", 0)
+        # Risultati con lui titolare e nelle altre partite: solo conteggi. La differenza di vittorie
+        # "con e senza" non dice chi è forte o debole: su 2.260 giocatori il legame tra prima e
+        # seconda metà di stagione è 0,03 (23/12/2026), come tirando a sorte.
+        for key, p in roster_map.items():
+            p["record"] = {side: {r: sum(1 for res, started in season_results
+                                         if res == r and (key in started) == (side == "starter")) for r in "wdl"}
+                           for side in ("starter", "other")}
 
-            # TEAM WIN RATE vs PLAYER WIN RATE
-            team_wr = (available_team_wins / available_team_matches * 100) if available_team_matches > 0 else 0
-            p["team_win_rate"] = round(team_wr, 1)
-            
-            without_matches = available_team_matches - played
-            without_wins = available_team_wins - wins_with
-            
-            wr_without = (without_wins / without_matches * 100) if without_matches > 0 else 0
-            p["win_rate_without"] = round(wr_without, 1)
-            
-            # The Impact Drop is now the difference between player performance and team average
-            p["impact_drop"] = round(p["win_rate_with"] - team_wr, 1)
-            p["matches_played"] = played
-                        
         # Trova il modulo più usato
         most_used_formation = "4-4-2" # Fallback
         if team_formations:
@@ -857,14 +773,13 @@ class RosterManager:
                         "dateOfBirth": s_json.get("date_of_birth", ""),
                         "source": "sofascore",
                         # Campi richiesti dal template player_detail.html
-                        "impact": 0, "impact_drop": 0,
+                        
                         "played": s_json.get("appearances", 0),
                         "starts": s_json.get("appearances", 0),
                         "subs": 0,
                         "goals_1h": 0, "goals_2h": 0,
                         "last_matchday": 0,
                         "status": None, "status_detail": None,
-                        "arrival_team_matches": 0, "arrival_team_wins": 0,
                     }
 
                     # Team info dal DB (no API call per team Sofascore)
