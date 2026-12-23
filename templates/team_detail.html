@@ -814,81 +814,29 @@
         </div>
     </div>
 
-    {% if dream_team %}
+    {% if usual_xi %}
     <div class="pitch-container">
-        <h3 class="timing-title"><i class="fas fa-star" style="color: #f59e0b;"></i> Dream Team Statistico ({{ dream_team.formation }})</h3>
+        <h3 class="timing-title"><i class="fas fa-users" style="color: #f59e0b;"></i> Formazione tipo ({{ usual_xi.formation }})</h3>
+        <div style="color: #94a3b8; font-size: 0.8rem; margin-bottom: 0.8rem;">
+            Chi parte più spesso titolare in questa stagione. Modulo usato in {{ usual_xi.used }} partite su {{ usual_xi.matches }}.
+            Non è la probabile formazione della prossima partita: 🚑 infortunato, 🟥 squalificato, ⏸️ non gioca da più di 5 giornate.
+        </div>
         <div class="pitch">
-            
-            <!-- ATTACCANTI -->
-            <div class="pitch-row" style="margin-top: 20px;">
-                {% for p in dream_team['Offence'] %}
-                <a href="{{ url_for('player_detail', player_id=p.id, team_id=team.id, league=team.league_key) }}" class="pitch-player">
-                    <div class="pitch-shirt">👕</div>
-                    <div class="pitch-player-name" title="{{ p.name }}">{{ p.name.split()[-1] }}</div>
+            {% for line in ['A', 'M', 'D', 'G'] %}
+            <div class="pitch-row"{% if loop.first %} style="margin-top: 20px;"{% elif loop.last %} style="margin-bottom: 20px;"{% endif %}>
+                {% for p in usual_xi.lines[line] %}
+                {% set mark = {'Injured': '🚑', 'Suspended': '🟥', 'Gone': '⏸️'}.get(p.status, '') %}
+                <a href="{{ url_for('player_detail', player_id=p.id, team_id=team.id, league=team.league_key) }}" class="pitch-player" title="{{ p.name }}: titolare {{ p.starts }} volte{% if mark %} · {{ p.status_detail }}{% endif %}">
+                    <div class="pitch-shirt"{% if line == 'G' %} style="background: rgba(245, 158, 11, 0.2); border-color: #f59e0b;"{% endif %}>{{ '🧤' if line == 'G' else '👕' }}</div>
+                    <div class="pitch-player-name"{% if mark %} style="color: #f87171;"{% endif %}>{{ mark }} {{ p.name.split()[-1] }}</div>
                     {% if p.price %}
                     <div style="font-size: 0.6rem; color: #f59e0b; margin-bottom: 2px; font-weight: 600;">{{ p.price.text }}</div>
                     {% endif %}
-                    <div class="pitch-player-stat {% if p.impact_drop < 0 %}negative{% endif %}">
-                        {% if p.impact_drop >= 0 %}+{% endif %}{{ p.impact_drop }}%
-                        {% if p.foot and p.foot != 'N/D' %}
-                        <span style="font-size: 0.5rem; opacity: 0.8; margin-left: 2px;">({{ 'L' if 'sinistro' in p.foot.lower() or 'mancino' in p.foot.lower() else 'R' }})</span>
-                        {% endif %}
-                    </div>
+                    <div class="pitch-player-stat">{{ p.starts }} da tit.</div>
                 </a>
                 {% endfor %}
             </div>
-
-            <!-- CENTROCAMPISTI -->
-            <div class="pitch-row">
-                {% for p in dream_team['Midfield'] %}
-                <a href="{{ url_for('player_detail', player_id=p.id, team_id=team.id, league=team.league_key) }}" class="pitch-player">
-                    <div class="pitch-shirt">👕</div>
-                    <div class="pitch-player-name" title="{{ p.name }}">{{ p.name.split()[-1] }}</div>
-                    {% if p.price %}
-                    <div style="font-size: 0.6rem; color: #f59e0b; margin-bottom: 2px; font-weight: 600;">{{ p.price.text }}</div>
-                    {% endif %}
-                    <div class="pitch-player-stat {% if p.impact_drop < 0 %}negative{% endif %}">
-                        {% if p.impact_drop >= 0 %}+{% endif %}{{ p.impact_drop }}%
-                        {% if p.foot and p.foot != 'N/D' %}
-                        <span style="font-size: 0.5rem; opacity: 0.8; margin-left: 2px;">({{ 'L' if 'sinistro' in p.foot.lower() or 'mancino' in p.foot.lower() else 'R' }})</span>
-                        {% endif %}
-                    </div>
-                </a>
-                {% endfor %}
-            </div>
-
-            <!-- DIFENSORI -->
-            <div class="pitch-row">
-                {% for p in dream_team['Defence'] %}
-                <a href="{{ url_for('player_detail', player_id=p.id, team_id=team.id, league=team.league_key) }}" class="pitch-player">
-                    <div class="pitch-shirt">👕</div>
-                    <div class="pitch-player-name" title="{{ p.name }}">{{ p.name.split()[-1] }}</div>
-                    {% if p.price %}
-                    <div style="font-size: 0.6rem; color: #f59e0b; margin-bottom: 2px; font-weight: 600;">{{ p.price.text }}</div>
-                    {% endif %}
-                    <div class="pitch-player-stat {% if p.impact_drop < 0 %}negative{% endif %}">
-                        {% if p.impact_drop >= 0 %}+{% endif %}{{ p.impact_drop }}%
-                        {% if p.foot and p.foot != 'N/D' %}
-                        <span style="font-size: 0.5rem; opacity: 0.8; margin-left: 2px;">({{ 'L' if 'sinistro' in p.foot.lower() or 'mancino' in p.foot.lower() else 'R' }})</span>
-                        {% endif %}
-                    </div>
-                </a>
-                {% endfor %}
-            </div>
-
-            <!-- PORTIERE -->
-            <div class="pitch-row" style="margin-bottom: 20px;">
-                {% for p in dream_team['Goalkeeper'] %}
-                <a href="{{ url_for('player_detail', player_id=p.id, team_id=team.id, league=team.league_key) }}" class="pitch-player">
-                    <div class="pitch-shirt" style="background: rgba(245, 158, 11, 0.2); border-color: #f59e0b;">🧤</div>
-                    <div class="pitch-player-name" title="{{ p.name }}">{{ p.name.split()[-1] }}</div>
-                    <div class="pitch-player-stat {% if p.impact_drop < 0 %}negative{% endif %}">
-                        {% if p.impact_drop >= 0 %}+{% endif %}{{ p.impact_drop }}%
-                    </div>
-                </a>
-                {% endfor %}
-            </div>
-
+            {% endfor %}
         </div>
     </div>
     {% endif %}

@@ -3707,13 +3707,6 @@ def team_detail(team_id):
         "Left Winger": "Ali", "Right Winger": "Ali",
         "Offence": "Attaccanti", "Attacker": "Attaccanti", "Centre-Forward": "Attaccanti", "ATT": "Attaccanti",
     }
-    # Fallback map for Dream Team (old 4-group keys)
-    _dream_role_map = {
-        "Portieri": "Goalkeeper", "Difensori Centrali": "Defence", "Terzini": "Defence",
-        "Centrocampisti Difensivi": "Midfield", "Centrocampisti Centrali": "Midfield",
-        "Trequartisti": "Midfield", "Ali": "Offence", "Attaccanti": "Offence",
-    }
-
     # Mapping ruoli italiani Transfermarkt → nostri gruppi granulari
     tm_role_map = {
         "Portiere": "Portieri",
@@ -3769,82 +3762,6 @@ def team_detail(team_id):
         if len(bottom_impact) >= 3: break
     if top_impact and bottom_impact and top_impact[0]["wr"] == bottom_impact[0]["wr"]:
         bottom_impact = []
-
-    # Calcolo Dream Team Dinamico (Top Impact Drop)
-    # Formazione: Cerchiamo quella dell'allenatore su TM, altrimenti usiamo l'inferenza statistica
-    official_formation = tm.get_team_formation(team.get("name"))
-    if official_formation:
-        formation_str = official_formation
-    else:
-        formation_str = team_stats.get("most_used_formation", "4-4-2")
-    
-    try:
-        parts = formation_str.split("-")
-        if len(parts) == 3:
-            f_parts = [int(x) for x in parts]
-        elif len(parts) == 4:
-            # Caso 3-4-2-1 o 4-2-3-1 -> [Dif, Cent, Att]
-            f_parts = [int(parts[0]), int(parts[1]), int(parts[2]) + int(parts[3])]
-        else:
-            f_parts = [4, 4, 2]
-    except:
-        f_parts = [4, 4, 2]
-    
-    # Scala di lateralità per posizionamento corretto sul campo (Incluso sigle TD, TS, DC, CEN, CDM, CC...)
-    lateral_map = {
-        "Left-Back": 1, "Terzino sinistro": 1, "TS": 1, "Left Midfield": 1, "Left Winger": 1, "Ala sinistra": 1,
-        "Centre-Back": 3, "Difensore centrale": 3, "DC": 3, "Central Midfield": 3, "CEN": 3, "CC": 3, "Defensive Midfield": 3, "CDM": 3, "Attacking Midfield": 3, "Centre-Forward": 3, "Second Striker": 3, "Punta centrale": 3, "ATT": 3,
-        "Right-Back": 5, "Terzino destro": 5, "TD": 5, "Right Midfield": 5, "Right Winger": 5, "Ala destra": 5
-    }
-
-    # Build merged pools for Dream Team (old 4-group logic)
-    _dream_pools = {"Goalkeeper": [], "Defence": [], "Midfield": [], "Offence": []}
-    for grp_name, grp_players in players_by_role.items():
-        dream_key = _dream_role_map.get(grp_name, "Offence")
-        _dream_pools[dream_key].extend(grp_players)
-
-    dream_team = {"Goalkeeper": [], "Defence": [], "Midfield": [], "Offence": [], "formation": formation_str}
-    for role in ["Goalkeeper", "Defence", "Midfield", "Offence"]:
-        if role == "Goalkeeper": count = 1
-        elif role == "Defence": count = f_parts[0]
-        elif role == "Midfield": count = f_parts[1]
-        else: count = f_parts[2]
-
-        # Try with standard min_appearances first, then relax if not enough players
-        valid_players = [p for p in _dream_pools.get(role, []) if p.get("appearances", 0) >= min_appearances]
-        if len(valid_players) < count:
-            # Relax to 20% of matches
-            fallback_min = max(3, int(real_matches_played * 0.20))
-            valid_players = [p for p in _dream_pools.get(role, []) if p.get("appearances", 0) >= fallback_min]
-        if len(valid_players) < count:
-            # Last resort: any player with at least 1 appearance
-            valid_players = [p for p in _dream_pools.get(role, []) if p.get("appearances", 0) >= 1]
-        sorted_players = sorted(valid_players, key=lambda x: x.get("impact_drop", -100), reverse=True)
-
-        selected = sorted_players[:count]
-        # Ordiniamo i selezionati per lateralità (da sinistra a destra)
-        selected.sort(key=lambda x: lateral_map.get(x.get("role"), 3))
-        
-        # Arricchimento dati Transfermarkt (Best Effort)
-        for p in selected:
-            tm_info = tm.get_player_info(p["name"], team.get("name"))
-            if tm_info:
-                p["foot"] = tm_info.get("foot")
-                # Se il ruolo su TM è più specifico, lo usiamo per la lateralità
-                tm_role = tm_info.get("detailed_role")
-                if tm_role and tm_role != "N/D":
-                    p["detailed_role"] = tm_role
-                    # Aggiorniamo la lateralità se il ruolo è specifico
-                    if "sinistro" in tm_role.lower() or "mancino" in tm_role.lower():
-                        p["tm_lateral"] = 1
-                    elif "destro" in tm_role.lower():
-                        p["tm_lateral"] = 5
-                    else:
-                        p["tm_lateral"] = 3
-        
-        # Ri-ordiniamo se abbiamo dati TM sulla lateralità
-        selected.sort(key=lambda x: x.get("tm_lateral", lateral_map.get(x.get("role"), 3)))
-        dream_team[role] = selected
 
     # Rank history
     rank_history = rm.get_team_rank_history(team_id, league_code)
@@ -3906,7 +3823,7 @@ def team_detail(team_id):
                          league_teams=league_teams,
                          betting_stats=betting_stats,
                          top_scores=top_scores,
-                         dream_team=dream_team,
+                         usual_xi=team_stats.get("usual_xi"),
                          squad_value=squad_value,
                          squad_value_date=squad_value_date,
                          state=_state)

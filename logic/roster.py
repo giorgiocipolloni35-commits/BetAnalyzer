@@ -688,6 +688,10 @@ class RosterManager:
         if team_formations:
             most_used_formation = max(team_formations, key=team_formations.get)
         team_stats["most_used_formation"] = most_used_formation
+        from logic.usual_xi import usual_xi
+        team_stats["usual_xi"] = usual_xi(team_matches_list, team_id, pid_to_key)
+        for line in ((team_stats["usual_xi"] or {}).get("lines") or {}).values():
+            line[:] = [roster_map[key] for key, _ in line if key in roster_map]
 
         leaders = {"top_scorer": {"name": "-", "val": 0}, "top_assistman": {"name": "-", "val": 0}, "top_yellows": {"name": "-", "val": 0}, "top_reds": {"name": "-", "val": 0}, "top_appearances": {"name": "-", "val": 0}}
         for p in roster_map.values():
