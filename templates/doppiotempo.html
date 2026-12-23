@@ -544,9 +544,11 @@ function renderDT(matches) {
 
     select.addEventListener('change', () => { btn.disabled = !select.value; });
 
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', () => load(false));
+    function load(all) {
         const lk = select.value;
         if (!lk) return;
+        const scrollBack = all ? window.scrollY : null;
 
         btn.disabled = true;
         icon.textContent = '...';
@@ -554,7 +556,7 @@ function renderDT(matches) {
         status.style.display = 'none';
         results.style.display = 'none';
 
-        fetch('/api/doppiotempo/' + lk)
+        fetch('/api/doppiotempo/' + lk + (all ? '?all=1' : ''))
             .then(r => r.json())
             .then(data => {
                 btn.disabled = false;
@@ -568,6 +570,16 @@ function renderDT(matches) {
                 }
 
                 renderDT(data.data || []);
+                if (data.hidden) {
+                    const more = document.createElement('button');
+                    more.type = 'button';
+                    more.className = 'btn-run btn-rigori-load';
+                    more.style.margin = '0 auto 1rem';
+                    more.innerHTML = '<span class="btn-text">Mostra anche le altre ' + data.hidden + ' partite della stagione</span>';
+                    more.addEventListener('click', function() { load(true); });
+                    results.appendChild(more);
+                }
+                if (scrollBack !== null) window.scrollTo(0, scrollBack);
             })
             .catch(err => {
                 btn.disabled = false;
@@ -576,7 +588,7 @@ function renderDT(matches) {
                 status.textContent = '⚠ Errore di rete: ' + err.message;
                 status.style.display = 'block';
             });
-    });
+    }
 })();
 </script>
 {% endblock %}

@@ -78,9 +78,11 @@ function _formatDate(isoStr) {
 
     select.addEventListener('change', function() { btn.disabled = !this.value; });
 
-    btn.addEventListener('click', function() {
+    btn.addEventListener('click', function() { load(false); });
+    function load(all) {
         const league = select.value;
         if (!league) return;
+        const scrollBack = all ? window.scrollY : null;
 
         btn.disabled = true;
         icon.innerHTML = '<div class="btn-spinner"></div>';
@@ -89,7 +91,7 @@ function _formatDate(isoStr) {
         results.style.display = 'none';
         results.innerHTML = '';
 
-        fetch('/api/marcatori/' + league)
+        fetch('/api/marcatori/' + league + (all ? '?all=1' : ''))
             .then(r => r.json())
             .then(data => {
                 icon.textContent = '🔍';
@@ -332,7 +334,17 @@ function _formatDate(isoStr) {
                     results.appendChild(card);
                 });
 
+                if (data.hidden) {
+                    const more = document.createElement('button');
+                    more.type = 'button';
+                    more.className = 'btn-run btn-rigori-load';
+                    more.style.margin = '0 auto 1rem';
+                    more.innerHTML = '<span class="btn-text">Mostra anche le altre ' + data.hidden + ' partite della stagione</span>';
+                    more.addEventListener('click', function() { load(true); });
+                    results.appendChild(more);
+                }
                 results.style.display = 'block';
+                if (scrollBack !== null) window.scrollTo(0, scrollBack);
 
                 // Role filter: attach click handlers
                 results.querySelectorAll('.cards-role-filter').forEach(function(filterBar) {
@@ -377,7 +389,7 @@ function _formatDate(isoStr) {
                 status.className = 'rigori-status rigori-error';
                 status.textContent = '⚠ Errore di connessione.';
             });
-    });
+    }
 })();
 </script>
 {% endblock %}

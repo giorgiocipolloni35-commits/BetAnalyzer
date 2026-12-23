@@ -345,9 +345,11 @@ const resultsEl = document.getElementById('cs-results');
 
 sel.addEventListener('change', () => btn.disabled = !sel.value);
 
-btn.addEventListener('click', async () => {
+btn.addEventListener('click', () => load(false));
+async function load(all) {
     const league = sel.value;
     if (!league) return;
+    const scrollBack = all ? window.scrollY : null;
 
     btn.disabled = true;
     document.getElementById('cs-load-icon').textContent = '⏳';
@@ -357,7 +359,7 @@ btn.addEventListener('click', async () => {
     resultsEl.style.display = 'none';
 
     try {
-        const res = await fetch(`/api/correct_score/${league}`);
+        const res = await fetch(`/api/correct_score/${league}${all ? '?all=1' : ''}`);
         const data = await res.json();
 
         if (data.error) {
@@ -374,6 +376,16 @@ btn.addEventListener('click', async () => {
         statusEl.style.display = 'none';
         resultsEl.style.display = 'block';
         resultsEl.innerHTML = matches.map(m => renderMatch(m)).join('');
+        if (data.hidden) {
+            const more = document.createElement('button');
+            more.type = 'button';
+            more.className = 'btn-run btn-rigori-load';
+            more.style.margin = '0 auto 1rem';
+            more.innerHTML = `<span class="btn-text">Mostra anche le altre ${data.hidden} partite della stagione</span>`;
+            more.addEventListener('click', () => load(true));
+            resultsEl.appendChild(more);
+        }
+        if (scrollBack !== null) window.scrollTo(0, scrollBack);
 
     } catch(e) {
         statusEl.innerHTML = `<span style="color:#f87171">❌ Errore: ${e.message}</span>`;
@@ -382,7 +394,7 @@ btn.addEventListener('click', async () => {
         document.getElementById('cs-load-icon').textContent = '🔍';
         document.getElementById('cs-load-text').textContent = 'Analizza';
     }
-});
+}
 
 function heatClass(pct) {
     if (pct >= 15) return 'cs-heat-5';

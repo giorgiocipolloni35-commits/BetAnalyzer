@@ -106,6 +106,7 @@ function _formatDate(isoStr) {
     function load(all) {
         const league = select.value;
         if (!league) return;
+        const scrollBack = all ? window.scrollY : null;
 
         btn.disabled = true;
         icon.innerHTML = '<div class="btn-spinner"></div>';
@@ -354,6 +355,7 @@ function _formatDate(isoStr) {
                     results.appendChild(more);
                 }
                 results.style.display = 'block';
+                if (scrollBack !== null) window.scrollTo(0, scrollBack);
                 if (window._renderSlip) window._renderSlip();
 
                 // Role filter: attach click handlers

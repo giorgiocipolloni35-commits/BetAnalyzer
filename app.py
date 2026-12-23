@@ -2270,6 +2270,17 @@ def marcatori_page():
     return render_template("marcatori.html", state=_state, freshness=freshness)
 
 
+def _next_weeks(matches, days=21, minimum=20):
+    """Le partite delle prossime settimane (almeno `minimum`) e quante ne restano fuori.
+    Con ?all=1 le restituisce tutte: la stagione intera pesa e sul telefono non finisce mai."""
+    if request.args.get("all") == "1":
+        return matches, 0
+    limit = (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    matches = sorted(matches, key=lambda m: m.get("utcDate") or "")
+    keep = max(sum((m.get("utcDate") or "") <= limit for m in matches), minimum)
+    return matches[:keep], max(0, len(matches) - keep)
+
+
 @app.route("/api/marcatori/<league_key>")
 def api_marcatori(league_key):
     if not FOOTBALL_DATA_KEY:
@@ -2316,8 +2327,9 @@ def api_marcatori(league_key):
             except Exception as e:
                 logger.warning("Marcatori: quote non aggiunte: %s", e)
         _reserves_last(matches_out)
+        matches_out, hidden = _next_weeks(matches_out)
 
-        return jsonify({"success": True, "data": matches_out,
+        return jsonify({"success": True, "data": matches_out, "hidden": hidden,
                         "injuries_warning": _injuries_warning(league_key)})
     except Exception as e:
         logger.error(f"Errore analisi marcatori: {e}")
@@ -3068,14 +3080,7 @@ def api_cartellini(league_key):
             logger.warning("Quote cartellini non aggiunte: %s", e)
 
         # Di default solo le prossime 3 settimane: tutta la stagione pesa 2 MB
-        hidden = 0
-        if request.args.get("all") != "1":
-            limit = (datetime.now(timezone.utc) + timedelta(days=21)).strftime("%Y-%m-%dT%H:%M:%SZ")
-            matches_out.sort(key=lambda m: m.get("utcDate") or "")
-            near = sum((m.get("utcDate") or "") <= limit for m in matches_out)
-            keep = max(near, 20)
-            hidden = max(0, len(matches_out) - keep)
-            matches_out = matches_out[:keep]
+        matches_out, hidden = _next_weeks(matches_out)
 
         # Multiple nella stessa partita, giocatori di squadre opposte (logic/card_combos.py)
         try:
@@ -3313,7 +3318,8 @@ def api_doppiotempo(league_key):
                 return jsonify({"success": False, "error": data["error"]})
             matches_out = data["matches"]
 
-        return jsonify({"success": True, "data": matches_out})
+        matches_out, hidden = _next_weeks(matches_out)
+        return jsonify({"success": True, "data": matches_out, "hidden": hidden})
     except Exception as e:
         logger.error(f"Errore analisi doppiotempo: {e}")
         return jsonify({"success": False, "error": str(e)})
@@ -3345,7 +3351,8 @@ def api_correct_score(league_key):
         if result.get("error"):
             return jsonify({"success": False, "error": result["error"]})
 
-        return jsonify({"success": True, "matches": result["matches"]})
+        matches, hidden = _next_weeks(result["matches"])
+        return jsonify({"success": True, "matches": matches, "hidden": hidden})
 
     except Exception as e:
         logger.error(f"Errore analisi correct_score: {e}")
