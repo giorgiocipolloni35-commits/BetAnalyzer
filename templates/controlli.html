@@ -18,6 +18,15 @@
   .ck-pick { display: block; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .hit { color: #4ade80; } .miss { color: #f87171; } .muted { color: #64748b; }
   .ck-actual { color: #94a3b8; font-size: 0.78rem; margin-top: 0.25rem; }
+  /* Telefono: ogni partita diventa una scheda, niente colonne tagliate */
+  @media (max-width: 768px) {
+    .ck-matches, .ck-matches tbody, .ck-matches tr, .ck-matches td { display: block; width: 100%; box-sizing: border-box; }
+    .ck-matches thead { display: none; }
+    .ck-matches tr { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; margin-bottom: 0.8rem; padding: 0.4rem 0.3rem; font-size: 0.85rem; }
+    .ck-matches td:last-child { border-bottom: none; }
+    .ck-matches td[data-label]::before { content: attr(data-label); display: block; color: #94a3b8; font-size: 0.72rem; margin-bottom: 0.15rem; }
+    .ck-pick { white-space: normal; }
+  }
 </style>
 <div class="page-wrap">
   <h1 class="page-title">Controlli</h1>
@@ -99,28 +108,28 @@
     Nei totali dei cartellini entrano solo le email con le formazioni ufficiali.
     I risultati arrivano di notte, dopo la partita: fino ad allora la riga resta "in attesa".</p>
 
-  <table class="ck-table">
+  <table class="ck-table ck-matches">
     <thead><tr><th>Partita</th><th>Cartellini proposti</th><th>Marcatori proposti</th><th>Pareggio</th><th>Rigori</th></tr></thead>
     <tbody>
     {% for m in r.matches %}
     <tr>
       <td><strong>{{ m.match }}</strong><div class="muted">{{ m.league }} · {{ m.date }}</div>
         <div>{% if m.settled %}Finale {{ m.score }}{% else %}<span class="muted">in attesa</span>{% endif %}</div></td>
-      <td>
+      <td data-label="Cartellini proposti">
         {% for p in m.cards %}<span class="ck-pick {{ 'hit' if p.hit else ('miss' if p.hit is sameas false else '') }}">{{ '✅' if p.hit else ('❌' if p.hit is sameas false else '·') }} {{ p.player }} {{ p.prob }}%</span>{% endfor %}
         {% if m.cards and not m.cards_official %}<div class="ck-actual">senza formazioni ufficiali</div>{% endif %}
         {% if m.totals %}<div class="ck-actual">Gialli totali: attesi {{ ("%.1f"|format(m.totals.expected or 0))|replace(".", ",") }}{% if m.totals.actual is not none %}, veri <strong>{{ m.totals.actual }}</strong>{% endif %}{% if m.totals.over['3.5'] is defined %} · Over 3,5 {{ m.totals.over['3.5']|round|int }}%{% endif %}</div>{% endif %}
         {% if m.cards_actual is not none %}<div class="ck-actual">Ammoniti: {{ m.cards_actual|join(", ") if m.cards_actual else "nessuno" }}</div>
         {% elif m.settled %}<div class="ck-actual">ammoniti non disponibili</div>{% endif %}
       </td>
-      <td>
+      <td data-label="Marcatori proposti">
         {% for p in m.scorers %}<span class="ck-pick {{ 'hit' if p.hit else ('miss' if p.hit is sameas false else '') }}">{{ '✅' if p.hit else ('❌' if p.hit is sameas false else '·') }} {{ p.player }} {{ p.prob }}%</span>{% endfor %}
         {% if m.scorers_actual is not none %}<div class="ck-actual">A segno: {{ m.scorers_actual|join(", ") if m.scorers_actual else "nessuno" }}</div>
         {% elif m.settled %}<div class="ck-actual">marcatori non disponibili</div>{% endif %}
       </td>
-      <td>{% if m.draw_prob is not none %}{{ m.draw_prob }}%{% endif %}
+      <td data-label="Pareggio">{% if m.draw_prob is not none %}{{ m.draw_prob }}%{% endif %}
         {% if m.draw is sameas true %}<div class="hit">✅ pareggio</div>{% elif m.draw is sameas false %}<div class="muted">no</div>{% endif %}</td>
-      <td>{% for p in m.penalties %}<span class="ck-pick {{ 'hit' if p.hit else ('miss' if p.hit is sameas false else '') }}">{{ '✅' if p.hit else ('❌' if p.hit is sameas false else '·') }} {{ p.team }} {{ p.prob }}%{% if p.got %} ({{ p.got }}){% endif %}</span>{% else %}<span class="muted">–</span>{% endfor %}</td>
+      <td data-label="Rigori">{% for p in m.penalties %}<span class="ck-pick {{ 'hit' if p.hit else ('miss' if p.hit is sameas false else '') }}">{{ '✅' if p.hit else ('❌' if p.hit is sameas false else '·') }} {{ p.team }} {{ p.prob }}%{% if p.got %} ({{ p.got }}){% endif %}</span>{% else %}<span class="muted">–</span>{% endfor %}</td>
     </tr>
     {% else %}
     <tr><td colspan="5" class="muted">Nessuna email in questo periodo.</td></tr>
